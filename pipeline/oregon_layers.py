@@ -55,6 +55,7 @@ def extract(config, boundary=None):
     features, audit = [], {}
     outsiders = []
     excluded = 0
+    missing_geometry = []
     location = prep(boundary.buffer(0.001)) if boundary is not None else None
     amounts = Counter()
     identifiers = defaultdict(set)
@@ -80,6 +81,9 @@ def extract(config, boundary=None):
                 for row in rows:
                     original = row['properties']
                     source_id = original[oid]
+                    if row['geometry'] is None:
+                        missing_geometry.append(source_id)
+                        continue
                     props = {'OBJECTID': source_id}
                     for output, name in fields.items():
                         value = original[name]
@@ -122,6 +126,9 @@ def extract(config, boundary=None):
         'retrieved_at': retrieved, 'source_editing_info': metadata.get('editingInfo'),
         'object_id_field': oid, 'inventory_count': len(ids), 'inventory_sha256': digest(ids),
         'record_count': len(features), 'out_of_state_candidates_excluded': excluded,
+        'nonspatial_source_rows': len(missing_geometry),
+        'nonspatial_source_ids_sha256': digest(sorted(missing_geometry)),
+        'inventory_reconciled': len(ids) == len(features) + excluded + len(missing_geometry),
         'repaired_polygons': sum(isinstance(record, dict) for record in audit.values()),
         'parcel_identifiers': {**amounts, 'repeated_taxlots': len(duplicates),
                                'multiple_secondary_identifiers': sum(len(i - {None, ''}) > 1 for i in identifiers.values()),

@@ -20,7 +20,7 @@ from pmtiles.tile import zxy_to_tileid, TileType, Compression
 from shapely.geometry import shape, mapping, box
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
-from shapely import set_precision
+from shapely import make_valid, set_precision
 
 from .imagery import HALF_WORLD, tile_list, tile_bounds
 from .parcels import fingerprint
@@ -50,6 +50,17 @@ def source_identity(props, manifest):
 def mercator(x, y, z=None):
     # shapely.ops.transform retries scalar arguments if sequence conversion fails.
     return x * HALF_WORLD / 180, math.asinh(math.tan(math.radians(y))) * HALF_WORLD / math.pi
+
+
+def projected_polygon(geometry):
+    projected = transform(mercator, geometry)
+    if not projected.is_valid:
+        # The reprojection can cross chords at tight turns and shared vertices.
+        # Repair only the MVT input. SQLite continues to use the source CRS polygon.
+        projected = make_valid(projected, method='structure', keep_collapsed=False)
+    if projected.is_empty or projected.geom_type not in ('Polygon', 'MultiPolygon'):
+        raise ValueError('Reprojection did not produce a display polygon')
+    return projected
 
 
 def build_database(path, data, audit, manifest):
@@ -105,7 +116,7 @@ def build_database(path, data, audit, manifest):
 def build_tiles(path, data, manifest):
     county = manifest.get('county', COUNTY)
     low, high = manifest.get('minzoom', LOW), manifest.get('maxzoom', HIGH)
-    geometries = [transform(mercator, shape(f['geometry'])) for f in data['features']]
+    geometries = [projected_polygon(shape(f['geometry'])) for f in data['features']]
     tree = STRtree(geometries)
     # Include complete source-selected geometries, including reported outside candidates.
     geographic = [shape(f['geometry']).bounds for f in data['features']]
@@ -204,7 +215,7 @@ def validate_optimized(root, manifest):
             total_cells += expected_cells
             keys.add(key)
             if not overview:
-                exact[key] = transform(mercator, g)
+                exact[key] = projected_polygon(g)
         assert len(keys) == manifest['parcel_count'] == len(audit)
         assert db.execute('SELECT count(*) FROM parcel_bounds').fetchone()[0] == len(keys)
         assert db.execute('SELECT count(*) FROM parcel_cells').fetchone()[0] == total_cells
