@@ -73,6 +73,15 @@ class OregonExpansionTest {
         val reference = input.resolve("marion-reference.json").readText()
         assertTrue("Marion package bytes, owner or geometry changed after upgrade",
             marionSnapshot(region, marionTargets()).toString() == reference)
+        val clackamas = region.parcelPackages.single { it.id == "clackamas-parcels" }
+        val largest = ParcelDatabase.open(clackamas.parcelFile).use { db ->
+            db.rawQuery("SELECT parcel_key, length(geometry) AS size FROM parcels ORDER BY size DESC LIMIT 1", null).use {
+                assertTrue(it.moveToFirst())
+                assertTrue("A real Clackamas polygon should exercise chunked reads", it.getInt(1) > 512 * 1024)
+                it.getString(0)
+            }
+        }
+        assertNotNull("Large real Clackamas polygon lookup", ParcelDatabase.lookup(clackamas, largest)?.geometry())
         val cases = JSONArray(input.resolve("acceptance-points.json").readText())
         for(i in 0 until cases.length()) {
             val point = cases.getJSONObject(i)

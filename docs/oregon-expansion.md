@@ -62,6 +62,7 @@ after an in-place upgrade, imports the Clackamas bundle and all six statewide
 layers, and runs source-derived point tests in airplane mode.
 
 SQLite retains exact lookup polygons. PMTiles supplies the display polygons.
-The app uses short-lived SQLite connections and closes each PMTiles range read.
+The app uses short-lived SQLite connections, reads large geometry rows in
+bounded chunks, and closes each PMTiles range read.
 The existing shared PMTiles directory cache is capped at 8 MiB. Emulator PSS
 samples require a completed private run.
