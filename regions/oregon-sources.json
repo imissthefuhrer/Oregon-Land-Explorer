@@ -30,6 +30,7 @@
       "publisher": "U.S. Geological Survey Gap Analysis Project",
       "terms": "https://doi.org/10.5066/P96WBCHS",
       "land_relation": "surface-ownership",
+      "partition_large_records": true,
       "where": "Category = 'Fee' AND Own_Type = 'FED' AND Own_Name = 'BLM' AND State_Nm = 'OR'",
       "fields": {"agency": "Own_Name", "site": "Unit_Nm", "classification": "Category"}
     },

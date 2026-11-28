@@ -30,7 +30,8 @@ owner-name availability, and sources. Legal public access remains unknown.
   polygons and labels them as management records. [BLM Oregon/Washington service](https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_OR_Management_Ownership_Polygon_Hub/FeatureServer/0)
 - The USGS PAD-US fee layer contributes a separate surface-ownership package
   for Oregon records classified as federal fee land with BLM in the owner
-  field. PAD-US is an inventory of protected areas, and the app leaves legal
+  field. Multipart records are indexed as bounded polygons with the source
+  ID retained. PAD-US is an inventory of protected areas, and the app leaves legal
   public access unknown. [PAD-US 4.1 fee layer](https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/PAD_US_4_1/MapServer/0)
 - Oregon Parks and Recreation Department publishes approximate property
   boundaries for land it owns or manages. The package uses that combined

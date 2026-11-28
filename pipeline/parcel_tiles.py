@@ -118,6 +118,8 @@ def build_tiles(path, data, manifest):
     overview = manifest.get('kind') == 'public-land'
     low, high = manifest.get('minzoom', LOW), manifest.get('maxzoom', HIGH)
     geometries = [projected_polygon(shape(f['geometry'])) for f in data['features']]
+    outlines = {index: transform(mercator, shape(f['render_outline']))
+                for index, f in enumerate(data['features']) if 'render_outline' in f}
     tree = STRtree(geometries)
     # Include complete source-selected geometries, including reported outside candidates.
     geographic = [shape(f['geometry']).bounds for f in data['features']]
@@ -128,12 +130,14 @@ def build_tiles(path, data, manifest):
         raise ValueError('Tile safety limit exceeded; partition the region explicitly')
     count = 0
     simplified = {}
+    simplified_outlines = {}
     previous_zoom = None
     with path.open('wb') as output:
         writer = Writer(output)
         for z, x, y in tiles:
             if previous_zoom != z:
                 simplified.clear()
+                simplified_outlines.clear()
                 previous_zoom = z
             tb = tile_bounds(z, x, y); width = tb[2] - tb[0]
             clip = box(*tb).buffer(width * 8 / 512, join_style=2)
@@ -153,7 +157,14 @@ def build_tiles(path, data, manifest):
                 if overview:
                     # Node near-coincident edges on the rendering grid during clipping.
                     polygon = intersection(g, clip, grid_size=grid)
-                    line = intersection(g.boundary, clip, grid_size=grid)
+                    outline = outlines.get(index)
+                    if outline is None:
+                        outline = g.boundary
+                    elif z < high:
+                        if index not in simplified_outlines:
+                            simplified_outlines[index] = outline.simplify(width / (512 * 2), preserve_topology=True)
+                        outline = simplified_outlines[index]
+                    line = intersection(outline, clip, grid_size=grid)
                 else:
                     polygon = set_precision(g.intersection(clip), grid)
                     line = set_precision(g.boundary.intersection(clip), grid)

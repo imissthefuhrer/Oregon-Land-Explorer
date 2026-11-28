@@ -4,15 +4,18 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
+import math
 from pathlib import Path
 
-from shapely.geometry import box, shape
+from shapely import get_parts
+from shapely.geometry import box, mapping, shape
 from shapely.prepared import prep
 from shapely.ops import unary_union
 
 from .county import digest, repair, request, write
 from .packages import finish
-from .parcel_tiles import build_database, build_tiles, validate_optimized
+from .parcels import fingerprint
+from .parcel_tiles import CELL_SCALE, build_database, build_tiles, compact, validate_optimized
 
 CONFIG = Path('regions/oregon-sources.json')
 OREGON_ENVELOPE = (-125, 41.9, -116.4, 46.4)
@@ -157,6 +160,51 @@ def boundaries(config):
     return counties
 
 
+def indexed_public_polygons(data, audit):
+    """Keep source IDs and hashes while bounding each exact Android SQLite row."""
+    indexed, hashes = [], {}
+
+    def partition(polygon, outline=None):
+        w, s, e, n = polygon.bounds
+        cells = (math.floor(e * CELL_SCALE) - math.floor(w * CELL_SCALE) + 1) * (
+            math.floor(n * CELL_SCALE) - math.floor(s * CELL_SCALE) + 1)
+        if cells <= 50000 and len(compact(mapping(polygon)).encode()) <= 768 * 1024:
+            yield polygon, outline
+            return
+        if e - w >= n - s:
+            middle = (w + e) / 2
+            boxes = [box(w, s, middle, n), box(middle, s, e, n)]
+        else:
+            middle = (s + n) / 2
+            boxes = [box(w, s, e, middle), box(w, middle, e, n)]
+        halves = [(part, clip) for clip in boxes for part in get_parts(polygon.intersection(clip))
+                  if part.geom_type == 'Polygon' and part.area > 0]
+        if (len(halves) < 2 or any(not part.is_valid for part, _ in halves)
+                or not math.isclose(sum(part.area for part, _ in halves), polygon.area, rel_tol=1e-9, abs_tol=1e-12)):
+            raise ValueError('Could not partition a public-land polygon without changing coverage')
+        if outline is None:
+            outline = polygon.boundary
+        for part, clip in halves:
+            yield from partition(part, outline.intersection(clip).intersection(box(*part.bounds)))
+
+    for feature in data['features']:
+        source_id = feature['properties']['OBJECTID']
+        geometry = shape(feature['geometry'])
+        components = (piece for polygon in get_parts(geometry) for piece in partition(polygon))
+        for index, (polygon, outline) in enumerate(components, 1):
+            row_id = source_id * 1_000_000 + index
+            if index >= 1_000_000 or not 0 < row_id < 2**63:
+                raise ValueError(f'Cannot assign bounded component IDs for source record {source_id}')
+            props = {**feature['properties'], 'OBJECTID': row_id, 'source_objectid': source_id}
+            row = {'type': 'Feature', 'id': row_id, 'properties': props, 'geometry': mapping(polygon)}
+            if outline is not None:
+                row['render_outline'] = mapping(outline)
+            indexed.append(row)
+            hashes[str(row_id)] = fingerprint(row)
+    source_hashes = {key: value['source_sha256'] if isinstance(value, dict) else value for key, value in audit.items()}
+    return {**data, 'features': indexed}, hashes, source_hashes
+
+
 def build(config, output, boundary, revision):
     data, audit, report = extract(config, boundary)
     root = output / config['id']
@@ -169,6 +217,9 @@ def build(config, output, boundary, revision):
         report['county_reference_bbox'] = boundary.bounds
     bbox = [min(b[0] for b in bounds), min(b[1] for b in bounds), max(b[2] for b in bounds), max(b[3] for b in bounds)]
     report['geometry_bbox'] = bbox
+    if config.get('partition_large_records'):
+        data, audit, report['source_record_fingerprints'] = indexed_public_polygons(data, audit)
+        report['indexed_polygon_count'] = len(data['features'])
     write(output / (config['id'] + '-coverage.json'), report)
     print(f"{config['id']}: downloaded {report['record_count']} source polygons", flush=True)
     manifest = {
@@ -177,7 +228,7 @@ def build(config, output, boundary, revision):
         'extracted_at': report['retrieved_at'], 'parcel_source': config['url'],
         'attribution': config['publisher'] + ' · ' + config['terms'],
         'minzoom': 8 if public else 12, 'maxzoom': 13 if public else 16,
-        'parcel_schema': 'oregon-parcels-v2', 'parcel_count': report['record_count'], 'owner_count': 0,
+        'parcel_schema': 'oregon-parcels-v2', 'parcel_count': len(data['features']), 'owner_count': 0,
         'source_namespace': config['id'], 'identity_strategy': 'source-objectid-v1'
     }
     if public:
