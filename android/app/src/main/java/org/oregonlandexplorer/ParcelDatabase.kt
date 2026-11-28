@@ -26,8 +26,13 @@ object ParcelDatabase {
     }
 
     fun validate(file: File, manifest: JSONObject, deep: Boolean) {
-        val stable=manifest.optString("identity_strategy")=="taxlot-taxacct-sha256-v1"
-        require(manifest.optString("identity_strategy").isEmpty() || stable) { "Unsupported parcel identity strategy" }
+        val strategy = manifest.optString("identity_strategy")
+        val county = manifest.getString("county")
+        val stable = strategy == "taxlot-taxacct-sha256-v1"
+        val sourceScoped = strategy == "source-objectid-v1"
+        require(OregonCounty.name(county) != null || (county == "41000" && manifest.getString("kind") == "public-land"))
+        if(sourceScoped) require(manifest.getString("source_namespace").matches(Regex("[a-z][a-z0-9-]{0,63}")))
+        require(strategy.isEmpty() || stable || sourceScoped) { "Unsupported parcel identity strategy" }
         if(stable) require(manifest.getString("source_namespace") in listOf("marion-open","marion-county-owner"))
         open(file).use { db ->
             fun scalar(sql: String)=db.rawQuery(sql,null).use { require(it.moveToFirst());it.getString(0) }
@@ -38,7 +43,7 @@ object ParcelDatabase {
             require(scalar("SELECT count(*) FROM parcel_bounds").toInt()==manifest.getInt("parcel_count")) { "Spatial count mismatch" }
             require(scalar("SELECT value FROM metadata WHERE key='extracted_at'")==manifest.getString("extracted_at")) { "Source date mismatch" }
             require(scalar("SELECT value FROM metadata WHERE key='county'")==manifest.getString("county")) { "County mismatch" }
-            val legacyIdentity=if(stable) "" else " OR CAST(p.id AS TEXT)!=p.source_id"
+            val legacyIdentity=if(stable || sourceScoped) "" else " OR CAST(p.id AS TEXT)!=p.source_id"
             require(scalar("SELECT count(*) FROM parcels p LEFT JOIN parcel_bounds b ON p.id=b.id WHERE b.id IS NULL OR p.parcel_key!=p.county||':'||p.source_id$legacyIdentity OR p.county!='${manifest.getString("county")}' OR length(p.geometry)>$MAX_GEOMETRY")=="0") { "Invalid parcel identities or bounds" }
             require(scalar("SELECT count(*) FROM (SELECT parcel_key FROM parcels GROUP BY parcel_key HAVING count(*)>1)")=="0")
             require(scalar("SELECT count(*) FROM pragma_index_list('parcels') WHERE \"unique\"=1").toInt()>=2) { "Missing identity indexes" }
@@ -66,8 +71,10 @@ object ParcelDatabase {
                             // Canonical compact JSON matches the ASCII tax identifiers in the hosted builder.
                             val pair=JSONArray().put(p.getString("TAXLOT")).put(p.getString("TAXACCT")).toString()
                             val digest=java.security.MessageDigest.getInstance("SHA-256").digest(pair.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-                            COUNTY+":"+manifest.getString("source_namespace")+":"+digest
-                        } else COUNTY+":"+c.getString(7)
+                            county+":"+manifest.getString("source_namespace")+":"+digest
+                        } else if(sourceScoped) {
+                            county+":"+manifest.getString("source_namespace")+":"+c.getString(7)
+                        } else county+":"+c.getString(7)
                         require(c.getString(0)==expected) { "Stable parcel identity does not match source attributes" }
                     }
                 }
@@ -85,6 +92,26 @@ object ParcelDatabase {
         db.rawQuery("SELECT p.parcel_key"+SPATIAL+" LIMIT 257",arrayOf(cell(lon).toString(),cell(lat).toString(),lon.toString(),lon.toString(),lat.toString(),lat.toString())).use { c ->
             val keys=mutableListOf<String>();while(c.moveToNext()) keys.add(c.getString(0))
             require(keys.size<=256) { "Too many overlapping parcel candidates; zoom in or inspect source data" };keys
+        }
+    }
+
+    /** Return only indexed rows intersecting the tap bounding box. */
+    fun hits(pack: MapPackage, lat: Double, lon: Double): List<Feature> = open(pack.parcelFile).use { db ->
+        val args = arrayOf(cell(lon).toString(), cell(lat).toString(), lon.toString(),
+            lon.toString(), lat.toString(), lat.toString())
+        db.rawQuery("SELECT $COLUMNS" + SPATIAL + " LIMIT 257", args).use { rows ->
+            val features = mutableListOf<Feature>()
+            var candidates = 0
+            var bytes = 0
+            while(rows.moveToNext()) {
+                val geometry = rows.getString(2)
+                bytes += geometry.length
+                require(++candidates <= 256 && bytes <= MAX_GEOMETRY) { "Public-land detail exceeds the lookup budget" }
+                if(containsGeometry(JSONObject(geometry),lat,lon)) {
+                    features.add(feature(rows.getString(0),rows.getString(1),geometry))
+                }
+            }
+            features
         }
     }
 

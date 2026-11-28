@@ -14,6 +14,23 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
     override fun close() { stage.deleteRecursively() }
     fun validateInstalled(registry: JSONObject,root: File) {
         val descriptions=manifest.getJSONArray("packages")
+        if (manifest.getInt("schema_version") == 2) {
+            var parcels = 0
+            val county = manifest.getString("county")
+            for(i in 0 until descriptions.length()) {
+                val entry = descriptions.getJSONObject(i)
+                val id = entry.getString("id")
+                val pack = MapPackage(File(root,registry.getJSONObject(id).getString("current")),true)
+                require(pack.id == id && pack.kind == entry.getString("kind"))
+                require(pack.payloadBytes == entry.getLong("installed_bytes"))
+                if(pack.kind == "parcels") {
+                    require(pack.manifest.getString("county") == county && pack.manifest.getInt("owner_count") == 0)
+                    parcels += pack.manifest.getInt("parcel_count")
+                }
+            }
+            require(parcels == manifest.getInt("parcel_count")) { "Bundle parcel count mismatch" }
+            return
+        }
         var parcels=0;var owners=0
         for(i in 0 until descriptions.length()) {
             val d=descriptions.getJSONObject(i);val m=MapPackage(File(root,registry.getJSONObject(d.getString("id")).getString("current")),true).manifest
@@ -30,25 +47,43 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
             try {
                 ZipFile(file).use { zip ->
                     val entries=zip.entries().asSequence().toList()
-                    require(entries.size in 20..24 && entries.none { it.isDirectory } && entries.map { it.name }.toSet().size==entries.size) { "Unexpected, duplicate or incomplete county ZIP entries" }
+                    require(entries.size in 4..66 && entries.none { it.isDirectory } && entries.map { it.name }.toSet().size==entries.size) { "Unexpected, duplicate or incomplete county ZIP entries" }
                     val header=zip.getEntry("bundle.json") ?: error("Missing bundle.json")
                     require(header.size in 1..131072)
                     val m=JSONObject(zip.getInputStream(header).bufferedReader().use { it.readText() })
-                    require(m.getInt("schema_version")==1 && m.getString("id")=="marion-county-complete" && m.getString("county")=="41047") { "Unsupported county bundle" }
-                    require(m.getInt("parcel_count")==115870 && m.getInt("owner_count")==115870)
-                    val descriptions=m.getJSONArray("packages");require(descriptions.length()==18) { "County ZIP needs 18 map packages: basemap, 16 parcel regions and owners" }
-                    val catalog=JSONObject(context.assets.open("county-catalog.json").bufferedReader().use { it.readText() }).getJSONArray("packages")
-                    val expectedIds=(0 until catalog.length()).map { catalog.getJSONObject(it).getString("id") }.toSet()+setOf("marion-outdoors","marion-private-owners")
-                    require((0 until descriptions.length()).map { descriptions.getJSONObject(it).getString("id") }.toSet()==expectedIds)
+                    val schema = m.getInt("schema_version")
+                    val descriptions = m.getJSONArray("packages")
+                    val extras = m.optJSONArray("extras") ?: org.json.JSONArray()
+                    when(schema) {
+                        1 -> {
+                            require(m.getString("id")=="marion-county-complete" && m.getString("county")=="41047")
+                            require(m.getInt("parcel_count")==115870 && m.getInt("owner_count")==115870)
+                            require(descriptions.length()==18 && extras.length()==2) { "Marion County ZIP is incomplete" }
+                            val catalog=JSONObject(context.assets.open("county-catalog.json").bufferedReader().use { it.readText() }).getJSONArray("packages")
+                            val expectedIds=(0 until catalog.length()).map { catalog.getJSONObject(it).getString("id") }.toSet()+setOf("marion-outdoors","marion-private-owners")
+                            require((0 until descriptions.length()).map { descriptions.getJSONObject(it).getString("id") }.toSet()==expectedIds)
+                        }
+                        2 -> {
+                            val fips = m.getString("county")
+                            require(OregonCounty.name(fips) != null && m.getString("id")=="county-$fips")
+                            require(m.getInt("parcel_count") > 0 && m.getInt("owner_count") == 0)
+                            require(extras.length() == 0 && descriptions.length() in 2..32)
+                            val kinds = (0 until descriptions.length()).map { descriptions.getJSONObject(it).getString("kind") }
+                            require(kinds.count { it == "vector" } == 1 && kinds.count { it == "parcels" } == kinds.size-1)
+                        }
+                        else -> error("Unsupported county bundle format")
+                    }
                     val files=linkedMapOf<String,Pair<JSONObject,Boolean>>()
                     var installed=0L
                     for(i in 0 until descriptions.length()) {
                         val d=descriptions.getJSONObject(i);val path=d.getString("path")
-                        require(path=="maps/${d.getString("id")}.olepack")
+                        val id=d.getString("id")
+                        require(id.matches(Regex("[a-z][a-z0-9-]{0,63}")) && path=="maps/$id.olepack")
                         require(files.put(path,d to true)==null)
-                        installed+=d.getLong("installed_bytes");require(installed in 1..LIMIT)
+                        val bytes = d.getLong("installed_bytes")
+                        require(bytes in 1..LIMIT && bytes <= LIMIT-installed)
+                        installed += bytes
                     }
-                    val extras=m.getJSONArray("extras");require(extras.length()==2)
                     for(i in 0 until extras.length()) {
                         val d=extras.getJSONObject(i);val path=d.getString("path")
                         require(path=="INSTALL.txt" || path.matches(Regex("Oregon-Land-Explorer-v[0-9.]+\\.apk")))
@@ -63,7 +98,7 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
                         val (d,isPack)=description;val entry=zip.getEntry(path) ?: error("Missing $path")
                         val size=d.getLong("bytes");require(size in 1..384L*1024*1024 && entry.size==size)
                         val expected=d.getString("sha256");require(expected.matches(Regex("[a-f0-9]{64}")))
-                        progress(if(isPack) "Checking ${packs.size+1}/18: ${File(path).name}" else "Checking ${File(path).name}")
+                        progress(if(isPack) "Checking ${packs.size+1}/${descriptions.length()}: ${File(path).name}" else "Checking ${File(path).name}")
                         val digest=MessageDigest.getInstance("SHA-256");var copied=0L
                         val target=if(isPack) File(stage,File(path).name) else null
                         val output=target?.outputStream()

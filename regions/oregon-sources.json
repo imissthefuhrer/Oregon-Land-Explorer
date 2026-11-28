@@ -1,0 +1,68 @@
+{
+  "county_boundary": "https://gis.wrd.state.or.us/server/rest/services/adm/Counties_WGS84/FeatureServer/0",
+  "county_boundary_field": "county_name",
+  "sources": [
+    {
+      "id": "clackamas-parcels",
+      "name": "Clackamas County parcels",
+      "county": "41005",
+      "county_name": "Clackamas",
+      "url": "https://services3.arcgis.com/I2eWXOndpF9m8oKC/ArcGIS/rest/services/Taxlots_CMap/FeatureServer/0",
+      "publisher": "Clackamas County GIS",
+      "terms": "https://www.clackamas.us/cmap",
+      "fields": {"TAXLOT": "TLNO", "parcel_number": "PARCEL_NUMBER", "ACRES": "MAPACRES"},
+      "minimum_records": 100000
+    },
+    {
+      "id": "oregon-blm",
+      "name": "BLM Oregon surface jurisdiction",
+      "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_OR_Management_Ownership_Polygon_Hub/FeatureServer/0",
+      "publisher": "Bureau of Land Management, Oregon/Washington",
+      "terms": "https://www.blm.gov/about/open-government",
+      "land_relation": "management",
+      "where": "PROPERTY_STATUS = 'BLM'",
+      "fields": {"agency": "PROPERTY_STATUS", "classification": "FEDERAL_STATUS"}
+    },
+    {
+      "id": "oregon-parks",
+      "name": "Oregon State Parks owned or managed lands",
+      "url": "https://maps.prd.state.or.us/arcgis/rest/services/Land_ownership/Oregon_State_Parks/FeatureServer/0",
+      "publisher": "Oregon Parks and Recreation Department",
+      "terms": "https://maps.prd.state.or.us/arcgis/rest/services/Land_ownership/Oregon_State_Parks/FeatureServer",
+      "land_relation": "owned-or-managed",
+      "agency": "Oregon Parks and Recreation Department",
+      "fields": {"site": "FULL_NAME", "classification": "DESIGNATION"}
+    },
+    {
+      "id": "oregon-state-land-inventory",
+      "name": "Oregon State Land Inventory",
+      "url": "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/MapServer/0",
+      "publisher": "Oregon Department of State Lands",
+      "terms": "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/MapServer/0",
+      "land_relation": "surface-ownership",
+      "where": "SurfOwner IS NOT NULL AND SurfOwner <> ''",
+      "fields": {"agency": "SurfOwner", "site": "SiteName", "classification": "CurrentUse"}
+    },
+    {
+      "id": "oregon-odf-management",
+      "name": "ODF Oregon land management classifications",
+      "url": "https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/library_bnd_or_land_management_2026/FeatureServer/0",
+      "publisher": "Oregon Department of Forestry",
+      "terms": "https://gisapps.odf.oregon.gov/data/metadata/LandManagementDictionary.pdf",
+      "land_relation": "management",
+      "where": "LandManagerCategory IN ('Federal (BLM)', 'Federal (Other)', 'Federal (USFS)', 'Federal (USFWS)', 'Local Government', 'State Government')",
+      "fields": {"agency": "LandManager", "classification": "LandManagerCategory", "fee_title_holder": "FeeTitleHolder"}
+    },
+    {
+      "id": "oregon-usfs",
+      "name": "USFS surface ownership",
+      "url": "https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_ALPStatusAndEncumbrance_01/MapServer/80",
+      "publisher": "USDA Forest Service",
+      "terms": "https://data.fs.usda.gov/geodata/edw/",
+      "land_relation": "surface-ownership",
+      "agency": "USDA Forest Service",
+      "where": "ownerclassification = 'USDA FOREST SERVICE' AND status IN ('Acquired', 'Reserved Public Domain')",
+      "fields": {"site": "nfslandunitname", "classification": "status", "source_record_id": "surfaceownershipid"}
+    }
+  ]
+}

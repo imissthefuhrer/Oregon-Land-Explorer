@@ -1,0 +1,201 @@
+"""Build audited source-scoped parcel and statewide public-land packages."""
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+
+from shapely.geometry import box, shape
+from shapely.prepared import prep
+from shapely.ops import unary_union
+
+from .county import digest, repair, request, write
+from .packages import finish
+from .parcel_tiles import build_database, build_tiles, validate_optimized
+
+CONFIG = Path('regions/oregon-sources.json')
+OREGON_ENVELOPE = (-125, 41.9, -116.4, 46.4)
+
+
+def inventory(url, filters):
+    response = request(url, **filters, returnIdsOnly='true')
+    values = response.get('objectIds') or []
+    count = request(url, **filters, returnCountOnly='true')['count']
+    oid = response.get('objectIdFieldName')
+    if not oid or not values or len(values) != len(set(values)) or len(values) != count:
+        raise ValueError(f'Inconsistent object-ID inventory: {url} ({len(values)} IDs, {count} rows)')
+    return oid, sorted(values)
+
+
+def extract(config, boundary=None):
+    source = config['url']
+    query = source + '/query'
+    filters = {'where': config.get('where', '1=1')}
+    for_state = 'land_relation' in config
+    if for_state and config['id'] in {'oregon-usfs', 'oregon-blm'}:
+        filters.update(geometry=','.join(map(str, OREGON_ENVELOPE)), geometryType='esriGeometryEnvelope',
+                       inSR=4326, spatialRel='esriSpatialRelIntersects')
+    metadata = request(source)
+    oid, ids = inventory(query, filters)
+    fields = config['fields']
+    definitions = {field['name']: field for field in metadata['fields']}
+    requested = list(dict.fromkeys([oid, *fields.values()]))
+    if not set(requested) <= set(definitions):
+        raise ValueError(f'{source}: source schema changed, verify field mapping')
+    if len(ids) < config.get('minimum_records', 1):
+        raise ValueError(f'{source}: source count dropped below the configured coverage floor')
+
+    codes = {}
+    for field in requested:
+        domain = definitions[field].get('domain') or {}
+        codes[field] = {entry['code']: entry['name'] for entry in domain.get('codedValues', [])}
+
+    retrieved = datetime.now(timezone.utc).isoformat()
+    features, audit = [], {}
+    outsiders = []
+    excluded = 0
+    location = prep(boundary.buffer(0.001)) if boundary is not None else None
+    amounts = Counter()
+    identifiers = defaultdict(set)
+    duplicates = set()
+    geometries = set()
+    polygon_duplicates = 0
+
+    def fetch(batch):
+        response = request(query, objectIds=','.join(map(str, batch)), outFields=','.join(requested),
+                           outSR=4326, returnGeometry='true', returnZ='false', returnM='false', f='geojson')
+        rows = response['features']
+        returned = [row['properties'][oid] for row in rows]
+        if response.get('exceededTransferLimit') or len(returned) != len(batch) or set(returned) != set(batch):
+            raise ValueError(f'{source}: incomplete or duplicated query batch starting at {batch[0]}')
+        return sorted(rows, key=lambda row: row['properties'][oid])
+
+    # Keep IDs and requests small, including across ArcGIS Online and Enterprise gateways.
+    size = min(100, metadata.get('maxRecordCount') or 100)
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        for start in range(0, len(ids), size * 16):
+            batches = [ids[i:i + size] for i in range(start, min(start + size * 16, len(ids)), size)]
+            for rows in workers.map(fetch, batches):
+                for row in rows:
+                    original = row['properties']
+                    source_id = original[oid]
+                    props = {'OBJECTID': source_id}
+                    for output, name in fields.items():
+                        value = original[name]
+                        props[output] = codes[name].get(value, value) if for_state else value
+                    if 'agency' in config:
+                        props['agency'] = config['agency']
+                    feature = {'type': 'Feature', 'id': source_id, 'properties': props, 'geometry': row['geometry']}
+                    geom, record = repair(feature)
+                    if location is not None and not location.intersects(geom):
+                        if for_state:
+                            excluded += 1
+                            continue
+                        outsiders.append(source_id)
+                    if not for_state:
+                        lot = props.get('TAXLOT')
+                        account = props.get('TAXACCT') or props.get('parcel_number')
+                        if not lot:
+                            amounts['taxlot_missing'] += 1
+                        if not account:
+                            amounts['secondary_identifier_missing'] += 1
+                        if lot:
+                            if lot in identifiers:
+                                duplicates.add(lot)
+                            identifiers[lot].add(account)
+                        polygon_hash = digest(row['geometry'])
+                        polygon_duplicates += polygon_hash in geometries
+                        geometries.add(polygon_hash)
+                    audit[str(source_id)] = record
+                    features.append(feature)
+    if outsiders:
+        raise ValueError(f'{source}: {len(outsiders)} parcel polygons do not intersect the county boundary buffer')
+    repeat_metadata = request(source)
+    if (inventory(query, filters) != (oid, ids)
+            or repeat_metadata.get('editingInfo') != metadata.get('editingInfo')):
+        raise ValueError(f'{source}: inventory or source edit date changed during extraction; retry')
+    if not features:
+        raise ValueError(f'{source}: no polygons match the Oregon coverage')
+    report = {
+        'source': source, 'publisher': config['publisher'], 'terms': config['terms'], 'filters': filters,
+        'retrieved_at': retrieved, 'source_editing_info': metadata.get('editingInfo'),
+        'object_id_field': oid, 'inventory_count': len(ids), 'inventory_sha256': digest(ids),
+        'record_count': len(features), 'out_of_state_candidates_excluded': excluded,
+        'repaired_polygons': sum(isinstance(record, dict) for record in audit.values()),
+        'parcel_identifiers': {**amounts, 'repeated_taxlots': len(duplicates),
+                               'multiple_secondary_identifiers': sum(len(i - {None, ''}) > 1 for i in identifiers.values()),
+                               'duplicate_coordinate_sequences': polygon_duplicates} if not for_state else None,
+    }
+    return {'type': 'FeatureCollection', 'features': features}, audit, report
+
+
+def boundaries(config):
+    result = request(config['county_boundary'] + '/query', where='1=1', outSR=4326,
+                     outFields=config['county_boundary_field'], returnGeometry='true', f='geojson')
+    counties = {str(f['properties'][config['county_boundary_field']]).strip().casefold(): shape(f['geometry'])
+                for f in result['features']}
+    if len(counties) != 36 or any(not g.is_valid or g.is_empty for g in counties.values()):
+        raise ValueError('Oregon county reference must supply 36 valid boundaries')
+    return counties
+
+
+def build(config, output, boundary, revision):
+    data, audit, report = extract(config, boundary)
+    root = output / config['id']
+    root.mkdir(parents=True)
+    public = 'land_relation' in config
+    kind = 'public-land' if public else 'parcels'
+    bounds = [shape(f['geometry']).bounds for f in data['features']]
+    if not public:
+        # Preserve full parcel polygons; use the county outline to report coverage independently.
+        report['county_reference_bbox'] = boundary.bounds
+    bbox = [min(b[0] for b in bounds), min(b[1] for b in bounds), max(b[2] for b in bounds), max(b[3] for b in bounds)]
+    report['geometry_bbox'] = bbox
+    manifest = {
+        'id': config['id'], 'name': config['name'], 'kind': kind, 'bbox': bbox,
+        'county': config.get('county', '41000'), 'revision': revision,
+        'extracted_at': report['retrieved_at'], 'parcel_source': config['url'],
+        'attribution': config['publisher'] + ' · ' + config['terms'],
+        'minzoom': 8 if public else 12, 'maxzoom': 13 if public else 16,
+        'parcel_schema': 'oregon-parcels-v2', 'parcel_count': report['record_count'], 'owner_count': 0,
+        'source_namespace': config['id'], 'identity_strategy': 'source-objectid-v1'
+    }
+    if public:
+        manifest['land_relation'] = config['land_relation']
+    edits = report['source_editing_info'] or {}
+    if edits.get('dataLastEditDate'):
+        manifest['source_updated_at'] = datetime.fromtimestamp(edits['dataLastEditDate'] / 1000, timezone.utc).isoformat()
+    write(root / 'source-record-hashes.json', audit)
+    write(root / 'source-metadata.json', report)
+    build_database(root / 'parcels.sqlite', data, audit, manifest)
+    build_tiles(root / 'parcels.pmtiles', data, manifest)
+    validation = validate_optimized(root, manifest)
+    write(root / 'parcel-validation.json', validation)
+    finish(root, manifest, kind, schema_version=3)
+    write(output / (config['id'] + '-coverage.json'), {**report, **validation})
+    print(f"{config['id']}: {report['record_count']} verified source polygons", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source')
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--revision', type=int, required=True)
+    parser.add_argument('--audit-only', action='store_true')
+    args = parser.parse_args()
+    config = json.loads(CONFIG.read_text())
+    selected = next((s for s in config['sources'] if s['id'] == args.source), None)
+    if selected is None:
+        parser.error(f'Unknown source {args.source}')
+    counties = boundaries(config)
+    boundary = counties[selected['county_name'].casefold()] if 'county_name' in selected else unary_union(list(counties.values()))
+    if args.audit_only:
+        _, _, report = extract(selected, boundary)
+        write(args.output / (args.source + '-coverage.json'), report)
+    else:
+        build(selected, args.output, boundary, args.revision)
+
+
+if __name__ == '__main__':
+    main()

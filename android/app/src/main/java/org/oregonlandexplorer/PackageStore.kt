@@ -120,7 +120,7 @@ class PackageStore(private val context: Context) {
             } }
             java.util.zip.ZipFile(incoming).use { zip ->
                 if(zip.getEntry("bundle.json")==null) {
-                    require(zip.getEntry("manifest.json")!=null) { "This is a download ZIP, not a map package. Choose the complete Marion County ZIP supplied with v0.6, or extract the .olepack inside your download." }
+                    require(zip.getEntry("manifest.json")!=null) { "This is a download ZIP, not a map package. Choose a county installation ZIP or extract the .olepack inside your download." }
                     progress("Validating map package…")
                     incoming.inputStream().use { importPackage(it) };return 1
                 }
@@ -141,7 +141,7 @@ class PackageStore(private val context: Context) {
                         for(dir in root.listFiles() ?: emptyArray()) if(dir.isDirectory && dir.name !in before) dir.deleteRecursively()
                         throw e
                     }
-                    progress("18/18 county packages installed")
+                    progress("${bundle.packages.size}/${bundle.packages.size} county packages installed")
                     bundle.packages.size
                 }
             }
@@ -151,7 +151,7 @@ class PackageStore(private val context: Context) {
         val r=registry()
         for(id in r.keys().asSequence().toList()) {
             val record=r.getJSONObject(id);val pack=MapPackage(File(root,record.getString("current")),true)
-            if(pack.id=="marion-outdoors" || pack.manifest.optString("source_namespace") in listOf("marion-open","marion-owner-overlay")) record.put("enabled",true)
+            if((pack.kind=="parcels" && pack.manifest.optString("identity_strategy")=="source-objectid-v1") || pack.id=="marion-outdoors" || pack.manifest.optString("source_namespace") in listOf("marion-open","marion-owner-overlay")) record.put("enabled",true)
         }
         commit(r)
     }
@@ -210,17 +210,21 @@ class PackageStore(private val context: Context) {
             require(expected.matches(Regex("[a-f0-9]{64}")) && sha(File(dir,name))==expected) { "Checksum mismatch: $name" }
         }
         val kind=if(m.getInt("schema_version")==1) "legacy" else m.getString("kind")
-        require(m.getInt("schema_version")!=3 || kind=="parcels") { "Schema 3 is reserved for optimized parcels" }
-        require(kind in listOf("legacy","vector","parcels","aerial","owners")) { "Unsupported package kind" }
+        require(m.getInt("schema_version")!=3 || kind in listOf("parcels","public-land")) { "Schema 3 requires indexed polygons" }
+        require(kind in listOf("legacy","vector","parcels","aerial","owners","public-land")) { "Unsupported package kind" }
         if(kind=="owners") {
             require(m.getInt("schema_version")==2 && files==setOf("owners.sqlite","owner-validation.json","source-metadata.json")) { "Invalid ownership payload" }
             OwnerDatabase.validate(File(dir,"owners.sqlite"),m,deep)
         }
-        if(kind in listOf("legacy","parcels")) {
+        if(kind=="public-land") {
+            require(m.getInt("schema_version")==3 && m.getString("county")=="41000")
+            require(m.getString("land_relation") in listOf("surface-ownership","management","owned-or-managed","administrative"))
+        }
+        if(kind in listOf("legacy","parcels","public-land")) {
             require(files.containsAll(if(m.getInt("schema_version")==3) listOf("parcels.pmtiles","parcels.sqlite","source-record-hashes.json","source-metadata.json") else listOf("parcels.geojson","source-record-hashes.json","source-metadata.json")))
             if(m.getInt("schema_version")==3) {
                 require(files==setOf("parcels.pmtiles","parcels.sqlite","source-record-hashes.json","source-metadata.json","parcel-validation.json"))
-                require(m.getString("parcel_schema")=="oregon-parcels-v2" && m.getString("county").matches(Regex("[0-9]{5}")))
+                require(m.getString("parcel_schema")=="oregon-parcels-v2" && (kind=="public-land" || OregonCounty.name(m.getString("county"))!=null))
                 require(m.getInt("parcel_count") in 1..1000000)
                 ParcelDatabase.validate(File(dir,"parcels.sqlite"),m,deep)
             } else if(deep) {
@@ -228,16 +232,16 @@ class PackageStore(private val context: Context) {
             }
         }
         if(kind=="vector") require(m.getString("tile_schema")=="oregon-outdoor-v1") { "Unsupported outdoor tile schema" }
-        if(kind in listOf("legacy","vector","aerial") || (kind=="parcels" && m.getInt("schema_version")==3)) {
+        if(kind in listOf("legacy","vector","aerial") || (kind in listOf("parcels","public-land") && m.getInt("schema_version")==3)) {
             val low=m.getInt("minzoom");val high=m.getInt("maxzoom");require(low in 0..high && high<=18)
-            val name=when(kind) { "vector" -> "basemap.pmtiles"; "parcels" -> "parcels.pmtiles"; else -> "aerial.pmtiles" }
+            val name=when(kind) { "vector" -> "basemap.pmtiles"; "parcels","public-land" -> "parcels.pmtiles"; else -> "aerial.pmtiles" }
             require(name in files)
             RandomAccessFile(File(dir,name),"r").use { f ->
                 require(f.length()>=127);val header=ByteArray(127);f.readFully(header)
                 require(String(header.copyOfRange(0,7),Charsets.US_ASCII)=="PMTiles" && header[7].toInt()==3) { "Invalid PMTiles v3 header" }
                 val h=java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 for(offset in listOf(8,24,40,56)) { val start=h.getLong(offset);val length=h.getLong(offset+8);require(length>=0 && ((length==0L && start==0L) || (start>=127 && start<=f.length() && length<=f.length()-start))) { "Invalid PMTiles offsets" } }
-                require(header[99].toInt()==(if(kind in listOf("vector","parcels")) 1 else 3)) { "Wrong PMTiles tile type" }
+                require(header[99].toInt()==(if(kind in listOf("vector","parcels","public-land")) 1 else 3)) { "Wrong PMTiles tile type" }
                 require(header[100].toInt()==low && header[101].toInt()==high) { "PMTiles zooms disagree with manifest" }
             }
         }
@@ -263,6 +267,6 @@ class MapPackage(val directory: File,val enabled: Boolean) {
     fun contains(lat: Double,lon: Double): Boolean { val b=manifest.getJSONArray("bbox");return lon in b.getDouble(0)..b.getDouble(2) && lat in b.getDouble(1)..b.getDouble(3) }
     fun url(name: String)="pmtiles://file://${File(directory,name).absolutePath}"
     var legacyParcelFile: File? = null
-    val tiled: Boolean get()=kind=="parcels" && manifest.getInt("schema_version")==3
+    val tiled: Boolean get()=kind in listOf("parcels","public-land") && manifest.getInt("schema_version")==3
     val parcelFile: File get()=if(tiled) File(directory,"parcels.sqlite") else legacyParcelFile ?: error("Legacy parcel index is not ready")
 }
