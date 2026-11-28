@@ -5,7 +5,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import org.json.JSONArray
-import org.maplibre.geojson.Feature
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -13,6 +13,39 @@ import org.maplibre.android.geometry.LatLng
 import java.io.File
 
 class OregonExpansionTest {
+    private fun marionSnapshot(region: Region, targets: JSONArray): JSONObject {
+        val parcelPacks = region.parcelPackages.filter { it.manifest.optString("source_namespace") == "marion-open" }
+        assertEquals(16, parcelPacks.size)
+        assertEquals(115870, parcelPacks.sumOf { it.manifest.getInt("parcel_count") })
+        val ownerPack = region.ownerPackages.single { it.id == "marion-private-owners" }
+        assertEquals(115870, ownerPack.manifest.getInt("owner_count"))
+        val selections = JSONArray()
+        for (i in 0 until targets.length()) {
+            val target = targets.getJSONObject(i)
+            val feature = region.select(target.getDouble("latitude"), target.getDouble("longitude"))
+                .singleOrNull { it.getStringProperty("parcel_key") == target.getString("parcel_key") }
+            val name = feature?.getProperty("OWNERNAME")?.takeUnless { it.isJsonNull }?.asString
+            assertTrue("Missing verified Marion owner at ${target.getString("name")}",
+                !name.isNullOrBlank() && !name.startsWith("SYNTHETIC TEST ONLY"))
+            selections.put(JSONObject().put("owner", name).put("geometry", feature!!.geometry()!!.toJson()))
+        }
+        val packageHashes = JSONArray()
+        for (pack in parcelPacks.sortedBy { it.id }) {
+            packageHashes.put(PackageStore.sha(pack.parcelFile))
+        }
+        return JSONObject()
+            .put("owner_database", PackageStore.sha(File(ownerPack.directory, "owners.sqlite")))
+            .put("parcel_databases", packageHashes)
+            .put("selections", selections)
+    }
+
+    private fun marionTargets(): JSONArray {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        return context.assets.open("county-catalog.json").bufferedReader().use {
+            JSONObject(it.readText()).getJSONArray("selection_targets")
+        }.also { assertEquals(7, it.length()) }
+    }
+
     @Test fun importMarionBeforeUpgrade() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = PackageStore(context)
@@ -21,10 +54,8 @@ class OregonExpansionTest {
             assertEquals(18,store.importDownload(it))
         }
         store.enableCountyMaps()
-        val records = Region(context).select(45.108,-122.897)
-        val verified = records.firstOrNull { it.getProperty("OWNERNAME")?.asString?.isNotBlank()==true }
-        assertNotNull("Marion selection needs a previously verified real owner",verified)
-        File(context.filesDir,"acceptance/marion-reference.json").writeText(verified!!.toJson())
+        File(context.filesDir,"acceptance/marion-reference.json")
+            .writeText(marionSnapshot(Region(context), marionTargets()).toString())
     }
 
     @Test fun installAndExploreOffline() {
@@ -39,12 +70,9 @@ class OregonExpansionTest {
         assertEquals(6,layerFiles.size)
         for(file in layerFiles) file.inputStream().use { store.importPackage(it) }
         val region = Region(context)
-        val reference = Feature.fromJson(input.resolve("marion-reference.json").readText())
-        assertTrue("Marion owner or geometry changed after upgrade",region.select(45.108,-122.897).any {
-            it.getStringProperty("parcel_key")==reference.getStringProperty("parcel_key") &&
-                it.getStringProperty("OWNERNAME")==reference.getStringProperty("OWNERNAME") &&
-                it.geometry()?.toJson()==reference.geometry()?.toJson()
-        })
+        val reference = input.resolve("marion-reference.json").readText()
+        assertTrue("Marion package bytes, owner or geometry changed after upgrade",
+            marionSnapshot(region, marionTargets()).toString() == reference)
         val cases = JSONArray(input.resolve("acceptance-points.json").readText())
         for(i in 0 until cases.length()) {
             val point = cases.getJSONObject(i)
