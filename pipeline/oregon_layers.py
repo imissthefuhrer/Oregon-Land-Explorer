@@ -64,13 +64,17 @@ def extract(config, boundary=None):
     polygon_duplicates = 0
 
     def fetch(batch):
-        response = request(query, objectIds=','.join(map(str, batch)), outFields=','.join(requested),
+        response = request(query, where='1=1', objectIds=','.join(map(str, batch)), outFields=','.join(requested),
                            outSR=4326, returnGeometry='true', returnZ='false', returnM='false', f='geojson')
         rows = response['features']
         returned = [row['properties'][oid] for row in rows]
-        if response.get('exceededTransferLimit') or len(returned) != len(batch) or set(returned) != set(batch):
-            raise ValueError(f'{source}: incomplete or duplicated query batch starting at {batch[0]}')
-        return sorted(rows, key=lambda row: row['properties'][oid])
+        if not response.get('exceededTransferLimit') and len(returned) == len(batch) and set(returned) == set(batch):
+            return sorted(rows, key=lambda row: row['properties'][oid])
+        if len(batch) == 1:
+            raise ValueError(f'{source}: could not fetch object ID {batch[0]} (returned {returned})')
+        # ArcGIS may truncate a geometry-heavy response below maxRecordCount.
+        midpoint = len(batch) // 2
+        return fetch(batch[:midpoint]) + fetch(batch[midpoint:])
 
     # Keep IDs and requests small, including across ArcGIS Online and Enterprise gateways.
     size = min(100, metadata.get('maxRecordCount') or 100)
@@ -82,6 +86,8 @@ def extract(config, boundary=None):
                     original = row['properties']
                     source_id = original[oid]
                     if row['geometry'] is None:
+                        if not for_state:
+                            raise ValueError(f'{source}: missing geometry for county parcel {source_id}')
                         missing_geometry.append(source_id)
                         continue
                     props = {'OBJECTID': source_id}
@@ -119,8 +125,9 @@ def extract(config, boundary=None):
     if (inventory(query, filters) != (oid, ids)
             or repeat_metadata.get('editingInfo') != metadata.get('editingInfo')):
         raise ValueError(f'{source}: inventory or source edit date changed during extraction; retry')
-    if not features:
-        raise ValueError(f'{source}: no polygons match the Oregon coverage')
+    if len(features) < config.get('minimum_records', 1):
+        raise ValueError(f'{source}: {len(features)} polygons match Oregon; '
+                         f'{len(missing_geometry)} nonspatial and {excluded} outside out of {len(ids)} rows')
     report = {
         'source': source, 'publisher': config['publisher'], 'terms': config['terms'], 'filters': filters,
         'retrieved_at': retrieved, 'source_editing_info': metadata.get('editingInfo'),

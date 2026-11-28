@@ -20,7 +20,7 @@ from pmtiles.tile import zxy_to_tileid, TileType, Compression
 from shapely.geometry import shape, mapping, box
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
-from shapely import make_valid, set_precision
+from shapely import intersection, make_valid, set_precision
 
 from .imagery import HALF_WORLD, tile_list, tile_bounds
 from .parcels import fingerprint
@@ -115,6 +115,7 @@ def build_database(path, data, audit, manifest):
 
 def build_tiles(path, data, manifest):
     county = manifest.get('county', COUNTY)
+    overview = manifest.get('kind') == 'public-land'
     low, high = manifest.get('minzoom', LOW), manifest.get('maxzoom', HIGH)
     geometries = [projected_polygon(shape(f['geometry'])) for f in data['features']]
     tree = STRtree(geometries)
@@ -148,8 +149,14 @@ def build_tiles(path, data, manifest):
                 # Explicit render-grid quantization maintains valid rings. Subpixel
                 # components can collapse; exact geometry/holes remain in SQLite.
                 # Every source identity must still survive at HIGH (validated below).
-                polygon = set_precision(g.intersection(clip), width / EXTENT)
-                line = set_precision(g.boundary.intersection(clip), width / EXTENT)
+                grid = width / EXTENT
+                if overview:
+                    # Node near-coincident edges on the rendering grid during clipping.
+                    polygon = intersection(g, clip, grid_size=grid)
+                    line = intersection(g.boundary, clip, grid_size=grid)
+                else:
+                    polygon = set_precision(g.intersection(clip), grid)
+                    line = set_precision(g.boundary.intersection(clip), grid)
                 props = {'parcel_key': county + ':' + source_identity(f['properties'],manifest)}
                 if not polygon.is_empty and polygon.geom_type in ('Polygon', 'MultiPolygon'):
                     fills.append({'geometry': polygon, 'properties': props, 'id': f['properties']['OBJECTID']})

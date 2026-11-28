@@ -24,6 +24,16 @@
       "fields": {"agency": "PROPERTY_STATUS", "classification": "FEDERAL_STATUS"}
     },
     {
+      "id": "oregon-blm-fee",
+      "name": "BLM fee ownership in Oregon (USGS PAD-US)",
+      "url": "https://edits.nationalmap.gov/arcgis/rest/services/PAD-US/PAD_US_4_1/MapServer/0",
+      "publisher": "U.S. Geological Survey Gap Analysis Project",
+      "terms": "https://doi.org/10.5066/P96WBCHS",
+      "land_relation": "surface-ownership",
+      "where": "Category = 'Fee' AND Own_Type = 'FED' AND Own_Name = 'BLM' AND State_Nm = 'OR'",
+      "fields": {"agency": "Own_Name", "site": "Unit_Nm", "classification": "Category"}
+    },
+    {
       "id": "oregon-parks",
       "name": "Oregon State Parks owned or managed lands",
       "url": "https://maps.prd.state.or.us/arcgis/rest/services/Land_ownership/Oregon_State_Parks/FeatureServer/0",
@@ -36,7 +46,7 @@
     {
       "id": "oregon-state-land-inventory",
       "name": "Oregon State Land Inventory",
-      "url": "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/MapServer/0",
+      "url": "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/FeatureServer/0",
       "publisher": "Oregon Department of State Lands",
       "terms": "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/MapServer/0",
       "land_relation": "surface-ownership",

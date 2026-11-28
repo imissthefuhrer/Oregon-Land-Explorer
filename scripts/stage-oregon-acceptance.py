@@ -42,6 +42,9 @@ def main():
         ('clackamas-parcels', 'Clackamas forest', -122.055, 45.18, .05),
         ('oregon-parks', 'Milo McIver State Park', -122.36, 45.31, .03),
         ('oregon-blm', 'Sandy Ridge vicinity', -122.17, 45.39, .08),
+        ('oregon-blm-fee', 'Steens Mountain fee ownership', -118.58, 42.68, .15),
+        ('oregon-state-land-inventory', 'Milo McIver State Park state ownership', -122.36, 45.31, .04),
+        ('oregon-odf-management', 'Clackamas land management', -122.36, 45.31, .08),
         ('oregon-usfs', 'Mount Hood National Forest', -121.78, 45.28, .05),
     ]:
         props, point = nearest(package, lon, lat, radius)

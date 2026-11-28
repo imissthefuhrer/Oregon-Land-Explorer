@@ -36,7 +36,7 @@ class OregonExpansionTest {
         assertEquals("1",device.executeShellCommand("settings get global airplane_mode_on").trim())
         input.resolve("Clackamas-County.zip").inputStream().use { assertEquals(2,store.importDownload(it)) }
         val layerFiles = input.listFiles()!!.filter { it.name.endsWith(".olepack") }.sortedBy { it.name }
-        assertEquals(5,layerFiles.size)
+        assertEquals(6,layerFiles.size)
         for(file in layerFiles) file.inputStream().use { store.importPackage(it) }
         val region = Region(context)
         val reference = Feature.fromJson(input.resolve("marion-reference.json").readText())
