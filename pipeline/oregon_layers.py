@@ -131,11 +131,14 @@ def extract(config, boundary=None):
 
 
 def boundaries(config):
-    result = request(config['county_boundary'] + '/query', where='1=1', outSR=4326,
-                     outFields=config['county_boundary_field'], returnGeometry='true', f='geojson')
-    counties = {str(f['properties'][config['county_boundary_field']]).strip().casefold(): shape(f['geometry'])
+    field = config['county_boundary_field']
+    result = request(config['county_boundary'] + '/query', where='fips_code BETWEEN 41001 AND 41071', outSR=4326,
+                     outFields=f"{field},fips_code", returnGeometry='true', f='geojson')
+    codes = {int(f['properties']['fips_code']) for f in result['features']}
+    counties = {str(f['properties'][field]).strip().casefold().removesuffix(' county'): shape(f['geometry'])
                 for f in result['features']}
-    if len(counties) != 36 or any(not g.is_valid or g.is_empty for g in counties.values()):
+    if (codes != set(range(41001, 41072, 2)) or len(counties) != 36
+            or any(not g.is_valid or g.is_empty for g in counties.values())):
         raise ValueError('Oregon county reference must supply 36 valid boundaries')
     return counties
 
@@ -152,6 +155,8 @@ def build(config, output, boundary, revision):
         report['county_reference_bbox'] = boundary.bounds
     bbox = [min(b[0] for b in bounds), min(b[1] for b in bounds), max(b[2] for b in bounds), max(b[3] for b in bounds)]
     report['geometry_bbox'] = bbox
+    write(output / (config['id'] + '-coverage.json'), report)
+    print(f"{config['id']}: downloaded {report['record_count']} source polygons", flush=True)
     manifest = {
         'id': config['id'], 'name': config['name'], 'kind': kind, 'bbox': bbox,
         'county': config.get('county', '41000'), 'revision': revision,

@@ -115,9 +115,14 @@ def build_tiles(path, data, manifest):
     if len(tiles) > 100000:
         raise ValueError('Tile safety limit exceeded; partition the region explicitly')
     count = 0
+    simplified = {}
+    previous_zoom = None
     with path.open('wb') as output:
         writer = Writer(output)
         for z, x, y in tiles:
+            if previous_zoom != z:
+                simplified.clear()
+                previous_zoom = z
             tb = tile_bounds(z, x, y); width = tb[2] - tb[0]
             clip = box(*tb).buffer(width * 8 / 512, join_style=2)
             fills, lines = [], []
@@ -126,7 +131,9 @@ def build_tiles(path, data, manifest):
                 # Pixel-scale simplification only at overview zooms; unsimplified at 16.
                 g = geometries[int(index)]
                 if z < high:
-                    g = g.simplify(width / (512 * 2), preserve_topology=True)
+                    if index not in simplified:
+                        simplified[index] = g.simplify(width / (512 * 2), preserve_topology=True)
+                    g = simplified[index]
                 # Explicit render-grid quantization maintains valid rings. Subpixel
                 # components can collapse; exact geometry/holes remain in SQLite.
                 # Every source identity must still survive at HIGH (validated below).
