@@ -32,6 +32,9 @@ def inventory(url, filters):
 
 
 def extract(config, boundary=None):
+    if config.get('wfs_type'):
+        from .lincoln_wfs import extract as extract_wfs
+        return extract_wfs(config, boundary)
     source = config['url']
     query = source + '/query'
     filters = {'where': config.get('where', '1=1')}

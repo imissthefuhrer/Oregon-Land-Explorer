@@ -18,10 +18,12 @@
       "name": "Lincoln County parcels",
       "county": "41041",
       "county_name": "Lincoln",
-      "url": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer/20",
-      "publisher": "Oregon Department of Forestry, Lincoln County tax lots",
-      "terms": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer",
-      "fields": {"TAXLOT": "MapTaxlot", "TAXACCT": "PRIMACCNUM", "ACRES": "TaxlotAcre", "OWNERNAME": "OWNERLINE1"},
+      "url": "https://maps.co.lincoln.or.us/fcgi-bin/mapserv.exe?map=C%3A%2Fms4w%2Fapps%2Fgm3-lincoln-data%2Fa_assessment.map",
+      "publisher": "Lincoln County Assessment and Taxation GIS",
+      "terms": "https://maps.co.lincoln.or.us/limitations.html",
+      "wfs_type": "ms:Taxlots_selection",
+      "wfs_id": "ogc_fid",
+      "fields": {"TAXLOT": "parcelid", "TAXACCT": "propertyid", "ACRES": "taxlotacre", "OWNERNAME": "ownname"},
       "minimum_records": 25000
     },
     {
