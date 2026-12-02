@@ -57,11 +57,11 @@ def largest_clackamas():
         with ZipFile(ROOT / 'clackamas-parcels.olepack') as archive:
             database = archive.extract('parcels.sqlite', tmp)
         with sqlite3.connect(database) as db:
-            key, geometry = db.execute(
-                'SELECT parcel_key, geometry FROM parcels ORDER BY length(geometry) DESC LIMIT 1'
-            ).fetchone()
+            # Scan lengths without sorting geometry texts into a temporary SQLite table.
+            length, row = max(db.execute('SELECT length(CAST(geometry AS BLOB)), id FROM parcels'))
+            key, geometry = db.execute('SELECT parcel_key, geometry FROM parcels WHERE id = ?', (row,)).fetchone()
     point = shape(json.loads(geometry)).representative_point()
-    return {'key': key, 'lat': point.y, 'lon': point.x, 'bytes': len(geometry.encode())}
+    return {'key': key, 'lat': point.y, 'lon': point.x, 'bytes': length}
 
 
 def main():

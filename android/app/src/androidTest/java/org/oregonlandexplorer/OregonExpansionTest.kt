@@ -55,9 +55,18 @@ class OregonExpansionTest {
         for (pack in parcelPacks.sortedBy { it.id }) {
             packageHashes.put(PackageStore.sha(pack.parcelFile))
         }
+        val preservedPackages = region.packages.filter {
+            it in parcelPacks || it.id in setOf(
+                "marion-outdoors", "marion-private-owners", "gervais-original-aerial", "gervais-original-parcels",
+                "willamette-silver-outdoors"
+            )
+        }.sortedBy { it.id }
         return JSONObject()
             .put("owner_database", PackageStore.sha(File(ownerPack.directory, "owners.sqlite")))
             .put("parcel_databases", packageHashes)
+            .put("package_versions", JSONArray(preservedPackages.map {
+                "${it.id}:${it.enabled}:${PackageStore.sha(File(it.directory, "manifest.json"))}"
+            }))
             .put("selections", selections)
     }
 
@@ -227,8 +236,6 @@ class OregonExpansionTest {
 
         val navigationPss = JSONArray()
         val targets = marionTargets()
-        val marion = targets.getJSONObject(0)
-        val north = cases.getJSONObject(0)
         val report = JSONObject().put("largest_clackamas_geometry_bytes", large.getInt("bytes"))
             .put("marion_owners", 115870).put("real_polygon_and_gap_checks", cases.length())
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -243,6 +250,14 @@ class OregonExpansionTest {
             layers(Property.VISIBLE, Property.VISIBLE)
             onView(withText("Parcels")).perform(click())
             layers(Property.NONE, Property.VISIBLE)
+            val park = (0 until cases.length()).map(cases::getJSONObject).first { it.getString("package") == "oregon-parks" }
+            inspect(scenario, LatLng(park.getDouble("lat"), park.getDouble("lon")))
+            assertTrue("Public-land details did not open with parcel outlines hidden",
+                device.wait(Until.hasObject(By.text("Public-land records")), 15000))
+            assertTrue(device.hasObject(By.textContains("Owned or managed · Oregon Parks and Recreation Department")))
+            assertTrue(device.hasObject(By.textContains("Legal public access: Unknown")))
+            device.pressBack()
+            report.put("park_popup_with_parcels_hidden", true)
             menu("Hide public-land shading")
             layers(Property.NONE, Property.NONE)
             onView(withText("Parcels")).perform(click())
@@ -258,14 +273,35 @@ class OregonExpansionTest {
             } } + (0 until cases.length()).map { cases.getJSONObject(it).let { p ->
                 LatLng(p.getDouble("lat"), p.getDouble("lon"))
             } }
-            for (point in listOf(LatLng(marion.getDouble("latitude"), marion.getDouble("longitude")),
-                LatLng(north.getDouble("lat"), north.getDouble("lon")))) {
+            // Audited interior points on opposite sides of the Marion–Clackamas county line.
+            for ((county, point) in listOf(
+                "41047" to LatLng(45.2736789, -122.82),
+                "41005" to LatLng(45.2743789, -122.82)
+            )) {
                 scenario.onActivity {
                     assertTrue(it.region!!.contains(point.latitude, point.longitude))
-                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, 15.0))
+                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, 17.0))
                 }
+                assertTrue(region.select(point.latitude, point.longitude).any {
+                    it.getStringProperty("parcel_key").startsWith("$county:")
+                })
                 Thread.sleep(1000)
             }
+            report.put("county_border_points", 2)
+            val marion = targets.getJSONObject(0)
+            val marionPoint = LatLng(marion.getDouble("latitude"), marion.getDouble("longitude"))
+            val expectedName = JSONObject(reference).getJSONArray("selections").getJSONObject(0).getString("owner")
+            val index = region.select(marionPoint.latitude, marionPoint.longitude)
+                .indexOfFirst { it.getStringProperty("parcel_key") == marion.getString("parcel_key") }
+            assertTrue("Verified Marion parcel missing before popup", index >= 0)
+            inspect(scenario, marionPoint)
+            if (device.wait(Until.hasObject(By.text("Overlapping parcels")), 3000)) {
+                onData(Matchers.anything()).atPosition(index).perform(click())
+            }
+            assertTrue("Marion property popup did not open", device.wait(Until.hasObject(By.text("Property details")), 15000))
+            assertTrue("Marion popup did not show the verified owner", device.hasObject(By.textContains("Owner: $expectedName")))
+            device.pressBack()
+            report.put("marion_real_owner_popup", true)
             repeat(600) { index ->
                 val point = points[(index / 5) % points.size]
                 scenario.onActivity { activity ->
@@ -287,11 +323,18 @@ class OregonExpansionTest {
             layers(Property.VISIBLE, Property.VISIBLE)
             scenario.onActivity { assertEquals(6, it.region!!.publicLandPackages.size) }
             verifyGps(scenario, points.last())
+            report.put("gps_recenter", true).put("activity_recreation", true)
             assertNull(LocalTiles.lastError)
             assertTrue(LocalTiles.cacheBytes() <= 8 * 1024 * 1024)
         }
         input.resolve("exploration-report.json").writeText(report.put("result", "PASS")
             .put("navigation_moves", 600).put("navigation_samples", navigationPss).toString())
+    }
+
+    private fun inspect(scenario: ActivityScenario<MainActivity>, point: LatLng) {
+        scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, 17.0)) }
+        Thread.sleep(1200)
+        scenario.onActivity { assertTrue(it.selectParcel(point)) }
     }
 
     private fun verifyGps(scenario: ActivityScenario<MainActivity>, point: LatLng) {
