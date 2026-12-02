@@ -215,8 +215,19 @@ class PackageStore(private val context: Context) {
         require(m.getString("attribution").length in 1..4000)
         java.time.Instant.parse(m.getString("extracted_at")) // Reject ambiguous freshness metadata.
         if(!m.isNull("source_updated_at")) java.time.Instant.parse(m.getString("source_updated_at"))
+        val kind=if(m.getInt("schema_version")==1) "legacy" else m.getString("kind")
         val b=m.getJSONArray("bbox")
-        require(b.length()==4 && (-125.0<=b.getDouble(0) && b.getDouble(0)<b.getDouble(2) && b.getDouble(2)<= -116.0) && (41.0<=b.getDouble(1) && b.getDouble(1)<b.getDouble(3) && b.getDouble(3)<=47.0)) { "Invalid Oregon coverage bounds" }
+        require(b.length() == 4) { "Invalid Oregon coverage bounds" }
+        val west = b.getDouble(0)
+        val south = b.getDouble(1)
+        val east = b.getDouble(2)
+        val north = b.getDouble(3)
+        // Whole agency source polygons can cross the state line. Keep their
+        // exact boundaries inside a bounded region that intersects Oregon.
+        val minimumLatitude = if (kind == "public-land") 40.0 else 41.0
+        val maximumLongitude = if (kind == "public-land") -115.0 else -116.0
+        require(west >= -125.0 && east <= maximumLongitude && south >= minimumLatitude && north <= 47.0 &&
+            west < east && south < north && west < -116.0 && north > 41.0) { "Invalid Oregon coverage bounds" }
         val hashes=m.getJSONObject("sha256")
         val files=hashes.keys().asSequence().toSet()
         require(files==seen-"manifest.json" && files.all { it in ALLOWED && it!="manifest.json" }) { "Unlisted or missing payload" }
@@ -224,7 +235,6 @@ class PackageStore(private val context: Context) {
             val expected=hashes.getString(name)
             require(expected.matches(Regex("[a-f0-9]{64}")) && sha(File(dir,name))==expected) { "Checksum mismatch: $name" }
         }
-        val kind=if(m.getInt("schema_version")==1) "legacy" else m.getString("kind")
         require(m.getInt("schema_version")!=3 || kind in listOf("parcels","public-land")) { "Schema 3 requires indexed polygons" }
         require(kind in listOf("legacy","vector","parcels","aerial","owners","public-land")) { "Unsupported package kind" }
         if(kind=="owners") {
