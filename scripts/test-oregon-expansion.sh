@@ -4,7 +4,15 @@ mkdir -p output/evidence
 package=org.oregonlandexplorer.expanded
 runner="$package.test/androidx.test.runner.AndroidJUnitRunner"
 testcase=org.oregonlandexplorer.OregonExpansionTest
-trap 'adb logcat -d -b crash > output/evidence/crashes.txt || true' EXIT
+capture_evidence() {
+  adb logcat -d -b crash > output/evidence/crashes.txt || true
+  for screen in metro collapsed unknown private park legend; do
+    if adb shell run-as "$package" test -s "files/acceptance/field-$screen.png"; then
+      adb exec-out run-as "$package" cat "files/acceptance/field-$screen.png" > "output/evidence/field-$screen.png"
+    fi
+  done
+}
+trap capture_evidence EXIT
 app=$(find output/runtime -name app-debug.apk -print -quit)
 tests=$(find output/runtime -name app-debug-androidTest.apk -print -quit)
 adb install -r output/marion/Oregon-Land-Explorer-v0.6.0.apk
@@ -26,7 +34,7 @@ run_test() {
 }
 run_test importMarionBeforeUpgrade
 adb shell run-as "$package" rm files/acceptance/Marion-County-Offline-v0.6.0.zip
-adb install -r "$app"
+adb install -r output/runtime/Oregon-Land-Explorer-v0.7.0.apk
 for path in output/install/Clackamas-and-Oregon-Public-Lands.zip output/install/acceptance-points.json output/fixtures/*; do
   copy_to_app "$path"
 done
@@ -41,5 +49,9 @@ sample_test() {
 }
 sample_test importExpansionOffline
 adb shell run-as "$package" cat files/acceptance/import-report.json > output/evidence/import-report.json
+run_test rememberV07InstalledPackages
+adb install -r "$app"
+sample_test fieldSelectionOffline
+adb shell run-as "$package" cat files/acceptance/field-selection-report.json > output/evidence/field-selection-report.json
 sample_test exploreInstalledOffline
 adb shell run-as "$package" cat files/acceptance/exploration-report.json > output/evidence/exploration-report.json

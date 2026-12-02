@@ -23,7 +23,7 @@ class Region(private val context: Context) {
     private fun tileSource(pack: MapPackage,name: String,type: String)=LocalTiles.source(localSources.getValue(pack.id to name),type)
     private val styleTemplate=context.assets.open("outdoor-style.json").bufferedReader().use { it.readText() }
     val legacyPackages: List<MapPackage> get()=parcelPackages.filter { !it.tiled }
-    val parcelLayerIds: List<String> get()=listOf("parcel-fill","parcel-line","selected-line")+parcelPackages.filter { it.tiled }.flatMap { listOf("parcel-fill-${it.id}","parcel-line-${it.id}") }
+    val parcelLayerIds: List<String> get()=listOf("parcel-fill","parcel-line")+parcelPackages.filter { it.tiled }.flatMap { listOf("parcel-fill-${it.id}","parcel-line-${it.id}") }
     private val base: MapPackage
     private val bases: List<MapPackage>
     private val countyInfo by lazy {
@@ -87,25 +87,13 @@ class Region(private val context: Context) {
             }
         }
     }
-    fun publicLandAt(latitude: Double, longitude: Double): List<String> =
-        publicLandPackages.filter { it.contains(latitude,longitude) }.flatMap { pack ->
-            ParcelDatabase.hits(pack,latitude,longitude).map { feature ->
-                val role = when(pack.manifest.getString("land_relation")) {
-                    "surface-ownership" -> "Surface ownership"
-                    "management" -> "Land management"
-                    "owned-or-managed" -> "Owned or managed"
-                    else -> "Administrative boundary"
-                }
-                val details = listOf("agency", "site", "classification").mapNotNull { field ->
-                    feature.getProperty(field)?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
-                }.distinct().joinToString(" · ").ifEmpty { "Agency unavailable" }
-                val holder = feature.getProperty("fee_title_holder")?.takeUnless { it.isJsonNull }?.asString
-                    ?.takeIf { it.isNotBlank() }?.let { "\nFee title holder reported by source: $it" } ?: ""
-                val date = pack.manifest.optString("source_updated_at").takeUnless { it.isBlank() || it=="null" }
-                    ?.let { "Published update: $it" } ?: "Retrieved: ${pack.manifest.getString("extracted_at")}"
-                "$role · $details$holder\n${pack.manifest.getString("name")} · $date\n${pack.manifest.getString("parcel_source")}"
+    internal fun publicLandAt(latitude: Double, longitude: Double): List<PublicLandHit> = buildList {
+        for (pack in publicLandPackages.filter { it.contains(latitude, longitude) }) {
+            ParcelDatabase.visitHits(pack, latitude, longitude) { key, properties, _ ->
+                add(PublicLandHit(pack, key, JSONObject(properties)))
             }
-        }.distinct()
+        }
+    }.sortedWith(compareByDescending<PublicLandHit> { it.owner != null }.thenBy { it.label }.thenBy { it.key })
 
     fun legacyViewport(bounds: DoubleArray): FeatureCollection {
         val unique=LinkedHashMap<String,Feature>();var bytes=0
@@ -166,12 +154,7 @@ class Region(private val context: Context) {
             val source = "public-land-${pack.id}"
             style.getJSONObject("sources").put(source,tileSource(pack,"parcels.pmtiles","vector"))
             val relation = pack.manifest.getString("land_relation")
-            val color = when(relation) {
-                "surface-ownership" -> "#28765e"
-                "management" -> "#b17c29"
-                "owned-or-managed" -> "#277b9a"
-                else -> "#8064a2"
-            }
+            val color = publicLandColor(relation)
             style.getJSONArray("layers").put(JSONObject().put("id","public-land-fill-${pack.id}")
                 .put("type","fill").put("source",source).put("source-layer","parcels")
                 .put("paint",JSONObject().put("fill-color",color).put("fill-opacity",if(relation=="administrative") 0 else 0.20)))

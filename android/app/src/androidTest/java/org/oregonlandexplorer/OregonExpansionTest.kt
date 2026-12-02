@@ -16,6 +16,7 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
@@ -190,6 +191,18 @@ class OregonExpansionTest {
             .put("fd_count", File("/proc/self/fd").list()?.size ?: -1)
     }
 
+    private fun installedPackageMarkers(): JSONArray = JSONArray(PackageStore(context).installed().sortedBy { it.id }.map {
+        "${it.id}:${it.enabled}:${PackageStore.sha(File(it.directory, "manifest.json"))}:${it.payloadBytes}"
+    })
+
+    @Test fun rememberV07InstalledPackages() {
+        checkOffline()
+        assertEquals(9L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
+        val markers = installedPackageMarkers()
+        assertTrue(markers.length() >= 26)
+        input.resolve("v07-packages.json").writeText(markers.toString())
+    }
+
     @Test fun exploreInstalledOffline() {
         checkOffline()
         val store = PackageStore(context)
@@ -226,7 +239,7 @@ class OregonExpansionTest {
                     assertTrue(selected.getProperty("OWNERNAME")?.isJsonNull != false)
                     assertFalse("Clackamas tax lot missing at fixture", selected.getStringProperty("TAXLOT").isNullOrBlank())
                 } else {
-                    assertTrue(region.publicLandAt(lat,lon).any { it.contains(point.getString("agency")) })
+                    assertTrue(region.publicLandAt(lat,lon).any { it.pack.id == id && it.agency == point.getString("agency") })
                 }
             }
         }
@@ -254,8 +267,8 @@ class OregonExpansionTest {
             inspect(scenario, LatLng(park.getDouble("lat"), park.getDouble("lon")))
             assertTrue("Public-land details did not open with parcel outlines hidden",
                 device.wait(Until.hasObject(By.text("Public-land records")), 15000))
-            assertTrue(device.hasObject(By.textContains("Owned or managed · Oregon Parks and Recreation Department")))
-            assertTrue(device.hasObject(By.textContains("Legal public access: Unknown")))
+            assertTrue(device.hasObject(By.textContains("Oregon Parks and Recreation Department")))
+            assertTrue(device.hasObject(By.text("Public access: Not verified")))
             device.pressBack()
             report.put("park_popup_with_parcels_hidden", true)
             menu("Hide public-land shading")
@@ -299,7 +312,7 @@ class OregonExpansionTest {
                 onData(Matchers.anything()).atPosition(index).perform(click())
             }
             assertTrue("Marion property popup did not open", device.wait(Until.hasObject(By.text("Property details")), 15000))
-            assertTrue("Marion popup did not show the verified owner", device.hasObject(By.textContains("Owner: $expectedName")))
+            assertTrue("Marion sheet did not show the verified owner", device.hasObject(By.text("Assessor owner: $expectedName")))
             device.pressBack()
             report.put("marion_real_owner_popup", true)
             repeat(600) { index ->
@@ -334,7 +347,137 @@ class OregonExpansionTest {
     private fun inspect(scenario: ActivityScenario<MainActivity>, point: LatLng) {
         scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, 17.0)) }
         Thread.sleep(1200)
-        scenario.onActivity { assertTrue(it.selectParcel(point)) }
+        val target = IntArray(2)
+        scenario.onActivity {
+            val pixel = it.map!!.projection.toScreenLocation(point)
+            it.mapView.getLocationOnScreen(target)
+            target[0] += pixel.x.toInt()
+            target[1] += pixel.y.toInt()
+        }
+        assertTrue("Map tap was not injected", device.click(target[0], target[1]))
+    }
+
+    @Test fun fieldSelectionOffline() {
+        checkOffline()
+        assertEquals(10L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
+        assertEquals(input.resolve("v07-packages.json").readText(), installedPackageMarkers().toString())
+        val metro = LatLng(45.303983039688205, -122.697225887786)
+        val outsideMetro = LatLng(45.30225197918264, -122.6972177971598)
+        val privateLand = LatLng(45.41875180424785, -122.18733490758459)
+        val park = LatLng(45.29979252154192, -122.37411415001583)
+        val report = JSONObject()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            ready(scenario)
+            val region = Region(context)
+            fun boundingParcel(point: LatLng, objectId: Long) =
+                region.select(point.latitude, point.longitude).single { it.getNumberProperty("OBJECTID").toLong() == objectId }
+
+            val metroParcel = boundingParcel(metro, 77256)
+            assertEquals(metroParcel.field("parcel_key"), boundingParcel(outsideMetro, 77256).field("parcel_key"))
+            assertEquals(Ownership.UNKNOWN, PropertyDetails(metroParcel, region.publicLandAt(metro.latitude, metro.longitude)).parcelOwnership)
+            assertTrue(region.publicLandAt(park.latitude, park.longitude).map { it.pack.id }.distinct().size >= 3)
+
+            fun waitForText(text: String) {
+                assertTrue("Missing sheet text: $text", device.wait(Until.hasObject(By.text(text)), 12000))
+            }
+            fun assertRendered(point: LatLng) {
+                val deadline = SystemClock.elapsedRealtime() + 8000
+                var rendered = false
+                while (!rendered && SystemClock.elapsedRealtime() < deadline) {
+                    scenario.onActivity {
+                        val map = it.map!!
+                        val pixel = map.projection.toScreenLocation(point)
+                        rendered = map.queryRenderedFeatures(pixel, "selected-fill").isNotEmpty()
+                    }
+                    if (!rendered) Thread.sleep(100)
+                }
+                assertTrue("Yellow selection fill did not render at the selected location", rendered)
+            }
+            fun select(point: LatLng, headline: String, parcel: Boolean = true) {
+                inspect(scenario, point)
+                waitForText(if (parcel) "Property details" else "Public-land records")
+                waitForText(headline)
+                assertRendered(point)
+            }
+            fun capture(name: String) {
+                Thread.sleep(500)
+                assertTrue("Could not capture $name", device.takeScreenshot(input.resolve("field-$name.png")))
+            }
+            fun close() {
+                assertTrue(device.pressBack())
+                assertTrue(device.wait(Until.gone(By.desc("Close property details")), 5000))
+            }
+
+            select(metro, "Publicly owned land reported")
+            waitForText("Reported landowner: Metro")
+            waitForText("Management: Local government")
+            waitForText("Public access: Not verified")
+            waitForText("Parcel area: 72.97 acres")
+            assertFalse(device.hasObject(By.textContains("Tax lot:")))
+            capture("metro")
+            device.findObject(By.desc("Collapse property details")).click()
+            assertTrue(device.wait(Until.hasObject(By.desc("Expand property details")), 5000))
+            assertRendered(metro)
+            capture("collapsed")
+            device.findObject(By.desc("Expand property details")).click()
+            assertTrue(device.wait(Until.hasObject(By.desc("Collapse property details")), 5000))
+            repeat(4) {
+                if (!device.hasObject(By.text("Technical details"))) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .85f)
+            }
+            waitForText("Technical details")
+            device.findObject(By.text("Technical details")).click()
+            assertTrue(device.wait(Until.hasObject(By.textContains("Tax lot:")), 5000))
+            close()
+
+            select(outsideMetro, "Ownership unknown")
+            assertFalse(device.hasObject(By.text("Reported landowner: Metro")))
+            capture("unknown")
+            close()
+            select(privateLand, "Privately owned land reported")
+            waitForText("Reported landowner: Portland General Electric")
+            capture("private")
+            close()
+
+            onView(withText("Parcels")).perform(click())
+            select(park, "Publicly owned land reported", parcel = false)
+            waitForText("Reported landowner: Oregon Parks and Recreation Department")
+            repeat(4) {
+                if (!device.hasObject(By.text("Select public-land boundary"))) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .85f)
+            }
+            waitForText("Select public-land boundary")
+            device.findObject(By.text("Select public-land boundary")).click()
+            waitForText("Public-land boundaries")
+            device.findObject(By.textContains("Milo McIver State Park · Owned or managed")).click()
+            assertRendered(park)
+            capture("park")
+            close()
+            onView(withText("Parcels")).perform(click())
+            onView(withText("Legend")).perform(click())
+            waitForText("Map legend")
+            capture("legend")
+            device.pressBack()
+
+            val samples = JSONArray()
+            val testPoints = listOf(metro to "Publicly owned land reported", outsideMetro to "Ownership unknown",
+                privateLand to "Privately owned land reported")
+            System.gc()
+            Thread.sleep(1000)
+            val before = memory()
+            repeat(15) { index ->
+                val (point, headline) = testPoints[index % testPoints.size]
+                select(point, headline)
+                close()
+                if (index % 3 == 2) samples.put(memory())
+            }
+            System.gc()
+            Thread.sleep(2000)
+            val after = memory()
+            assertTrue("Selection loop grew settled PSS by more than 48 MiB: $before -> $after",
+                after.getInt("pss_kib") - before.getInt("pss_kib") <= 48 * 1024)
+            assertTrue(LocalTiles.cacheBytes() <= 8 * 1024 * 1024)
+            report.put("selection_cycles", 15).put("before", before).put("after", after).put("samples", samples)
+        }
+        input.resolve("field-selection-report.json").writeText(report.put("result", "PASS").toString())
     }
 
     private fun verifyGps(scenario: ActivityScenario<MainActivity>, point: LatLng) {

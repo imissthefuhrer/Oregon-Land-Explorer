@@ -1,6 +1,12 @@
 name: Oregon county and public-land acceptance
 
 on:
+  push:
+    branches: [feat/parcel-field-usability]
+    paths:
+      - '.github/workflows/oregon-expansion.yml'
+      - 'android/**'
+      - 'scripts/test-oregon-expansion.sh'
   pull_request:
     paths:
       - '.github/workflows/oregon-expansion.yml'

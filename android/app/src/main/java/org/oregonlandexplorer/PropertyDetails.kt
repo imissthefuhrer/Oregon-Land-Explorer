@@ -1,0 +1,161 @@
+package org.oregonlandexplorer
+
+import java.util.Locale
+import org.json.JSONObject
+import org.maplibre.geojson.Feature
+
+internal const val SELECTION_COLOR = "#FFEB00"
+internal const val PUBLIC_COLOR = "#16644B"
+internal const val PRIVATE_COLOR = "#763C56"
+internal const val UNKNOWN_COLOR = "#535B64"
+
+internal fun publicLandColor(relation: String) = when (relation) {
+    "surface-ownership" -> "#28765E"
+    "management" -> "#B17C29"
+    "owned-or-managed" -> "#277B9A"
+    else -> "#8064A2"
+}
+
+internal fun Feature.field(key: String): String? =
+    getProperty(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
+
+internal enum class Ownership { PUBLIC, PRIVATE, UNKNOWN }
+
+internal data class ReportedOwner(val name: String, val kind: Ownership)
+
+private fun normalized(name: String) = name.lowercase(Locale.ROOT)
+    .replace("&", " and ").replace(Regex("[^a-z0-9 ]"), "").replace(Regex(" +"), " ").trim()
+
+private fun ownerIdentity(name: String): String = when (val n = normalized(name)) {
+    "blm", "us bureau of land management", "usdi bureau of land management",
+    "usdi bureau of land management oc lands", "us bureau of land management oc lands",
+    "us bureau of land management o c lands" -> "bureau of land management"
+    "usfs", "us forest service" -> "usda forest service"
+    "oprd", "parks and recreation dept", "oregon parks and rec" -> "oregon parks and recreation department"
+    "odsl", "dept of state lands" -> "oregon department of state lands"
+    "dept of forestry" -> "oregon department of forestry"
+    "dept of transportation" -> "oregon department of transportation"
+    "dept of fish and wildlife" -> "oregon department of fish and wildlife"
+    "usa", "united states of america" -> "united states"
+    else -> n
+}
+
+private val privateEntity = Regex(""" (llc|llp|inc|incorporated|corp|corporation|ltd)$""")
+private val governmentName = Regex(
+    """^(city of |town of |county of |(?:us|usdi) (?:bureau|department|army|coast guard|fish and wildlife service|general services administration|national park service)\b|oregon (?:state )?(?:department|board)\b)|\b(?:school|sanitary|conservation) dist(?:rict)?\b"""
+)
+private val publicOwners = setOf(
+    "metro", "state of oregon", "united states", "usda forest service", "bureau of land management",
+    "oregon parks and recreation department", "oregon state land board", "state land board",
+    "oregon state university", "university of oregon", "portland state university",
+    "bonneville power administration", "federal aviation administration", "port of portland"
+)
+private val counties = (1..71 step 2).mapNotNull { OregonCounty.name("41" + it.toString().padStart(3, '0')) }
+    .map { normalized(it) }.toSet()
+
+private fun namedOwnership(name: String): Ownership {
+    val identity = ownerIdentity(name)
+    return when {
+        identity in publicOwners || governmentName.containsMatchIn(identity) ||
+            (identity.endsWith(" county") && identity.removeSuffix(" county") in counties) -> Ownership.PUBLIC
+        identity in setOf("private", "portland general electric") || privateEntity.containsMatchIn(identity) -> Ownership.PRIVATE
+        else -> Ownership.UNKNOWN
+    }
+}
+
+internal class PublicLandHit(val pack: MapPackage, val key: String, private val fields: JSONObject) {
+    private fun field(name: String) =
+        if (fields.isNull(name)) null else fields.optString(name).trim().takeIf { it.isNotEmpty() }
+
+    private val manifest get() = pack.manifest
+    private val source get() = manifest.getString("parcel_source")
+    private val dataset get() = manifest.getString("name")
+    private val relation = manifest.getString("land_relation")
+    val role = when (relation) {
+        "surface-ownership" -> "Surface ownership"
+        "management" -> "Land management"
+        "owned-or-managed" -> "Owned or managed"
+        else -> "Administrative boundary"
+    }
+    val agency = field("agency")
+    val site = field("site")
+    private val classification = field("classification")
+    private val feeHolder = field("fee_title_holder")
+    private val odfFee = pack.id == "oregon-odf-management" && relation == "management" &&
+        source == "https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/library_bnd_or_land_management_2026/FeatureServer/0"
+    val owner: ReportedOwner? = when {
+        odfFee -> feeHolder?.let { ReportedOwner(it, namedOwnership(it)) }
+        relation == "surface-ownership" -> agency?.takeUnless { normalized(it) == "not stateowned" }?.let {
+            val kind = if (pack.id == "oregon-state-land-inventory" &&
+                source == "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/FeatureServer/0"
+            ) Ownership.PUBLIC else namedOwnership(it)
+            ReportedOwner(it, kind)
+        }
+        else -> null
+    }
+
+    val management: String? = when {
+        odfFee && agency == "LG" && classification == "Local Government" -> "Local government"
+        relation in listOf("management", "owned-or-managed") ->
+            listOfNotNull(agency, classification?.takeIf { odfFee }).distinct().joinToString(" · ").ifEmpty { null }
+        else -> null
+    }
+
+    val label = listOfNotNull(site ?: owner?.name ?: agency, role).joinToString(" · ")
+    val technical: String get() = listOfNotNull(
+        dataset, role, agency, site, classification, feeHolder?.let { "Fee title holder: $it" },
+        field("source_record_id")?.let { "Source record: $it" },
+        "Retrieved: ${manifest.getString("extracted_at")}",
+        manifest.optString("source_updated_at").takeUnless { it.isBlank() || it == "null" }?.let { "Published update: $it" },
+        source
+    ).joinToString("\n")
+}
+
+internal class PropertyDetails(parcel: Feature?, val land: List<PublicLandHit>, selectedLand: PublicLandHit? = null) {
+    val assessorOwner = parcel?.field("OWNERNAME")?.takeUnless {
+        normalized(it) in setOf("", "not available", "unknown", "withheld", "null", "na", "none")
+    }
+    val parcelOwnership = when (parcel?.field("ownership_class")?.lowercase(Locale.ROOT)) {
+        "public" -> Ownership.PUBLIC
+        "private" -> Ownership.PRIVATE
+        else -> assessorOwner?.let(::namedOwnership) ?: Ownership.UNKNOWN
+    }
+    private val pointRecords = if (selectedLand == null) land else listOf(selectedLand) + land.filter { it !== selectedLand }
+    val pointOwners = pointRecords.mapNotNull { it.owner }.distinctBy { ownerIdentity(it.name) }
+    val pointOwnership = pointOwners.map { it.kind }.filter { it != Ownership.UNKNOWN }.distinct().singleOrNull()
+        ?: Ownership.UNKNOWN
+    val discrepancy = pointOwners.size > 1 || pointOwners.any {
+        (assessorOwner != null && ownerIdentity(assessorOwner) != ownerIdentity(it.name)) ||
+            (parcelOwnership != Ownership.UNKNOWN && it.kind != Ownership.UNKNOWN && parcelOwnership != it.kind)
+    }
+
+    val headline = when {
+        discrepancy -> "Ownership records differ"
+        parcelOwnership == Ownership.PUBLIC -> "Public ownership reported"
+        parcelOwnership == Ownership.PRIVATE -> "Private ownership reported"
+        pointOwnership == Ownership.PUBLIC -> "Publicly owned land reported"
+        pointOwnership == Ownership.PRIVATE -> "Privately owned land reported"
+        else -> "Ownership unknown"
+    }
+    val color = when {
+        discrepancy -> "#825100"
+        Ownership.PUBLIC in listOf(parcelOwnership, pointOwnership) -> PUBLIC_COLOR
+        Ownership.PRIVATE in listOf(parcelOwnership, pointOwnership) -> PRIVATE_COLOR
+        else -> UNKNOWN_COLOR
+    }
+    val county = parcel?.field("parcel_key")?.substringBefore(':')?.let(OregonCounty::name)
+    val acres = parcel?.field("ACRES")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+    val sites = pointRecords.mapNotNull { it.site }.distinct()
+    val management = pointRecords.mapNotNull { it.management }.distinct()
+    val administrative = pointRecords.filter { it.role == "Administrative boundary" }.map { it.label }.distinct()
+    val hasParcel = parcel != null
+    val technical = (listOf(
+        "Tax lot" to "TAXLOT", "Account" to "TAXACCT", "Parcel number" to "parcel_number",
+        "Owner record" to "owner_data_status", "Historical or unverified owner" to "REPORTED_OWNERNAME",
+        "Ownership source" to "owner_source", "Owner data date" to "owner_data_as_of",
+        "Owner record retrieved" to "owner_retrieved_utc", "Source extract" to "source_extracted_at",
+        "Region" to "source_package", "Parcel publisher" to "parcel_source",
+        "Geometry note" to "geometry_repair_note"
+    ).mapNotNull { (label, key) -> parcel?.field(key)?.let { "$label: $it" } } +
+        pointRecords.map { it.technical }.distinct()).joinToString("\n\n")
+}

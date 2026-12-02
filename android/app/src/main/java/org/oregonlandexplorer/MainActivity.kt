@@ -3,6 +3,8 @@ package org.oregonlandexplorer
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.PointF
+import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -15,8 +17,12 @@ import org.json.JSONObject
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.widget.*
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -27,6 +33,7 @@ import org.maplibre.android.maps.*
 import org.maplibre.android.style.layers.*
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
@@ -38,6 +45,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
     @Volatile var ready = false
     private lateinit var status: TextView
     private lateinit var locationStatus: TextView
+    private lateinit var propertySheet: PropertySheet
+    private lateinit var selectionBack: OnBackPressedCallback
     private var parcelVisible = true
     private var publicLandVisible = true
     private var aerialVisible = false
@@ -90,7 +99,23 @@ class MainActivity : AppCompatActivity(), LocationListener {
         root.addView(status)
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
-        root.addView(mapView, LinearLayout.LayoutParams(-1,0,1f))
+        val mapFrame = CoordinatorLayout(this)
+        mapFrame.addView(mapView, CoordinatorLayout.LayoutParams(-1, -1))
+        mapFrame.addView(Button(this).apply {
+            text = "Legend"
+            isAllCaps = false
+            minHeight = 48.dp
+            setOnClickListener { showLegend() }
+        }, CoordinatorLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.TOP or Gravity.END
+            setMargins(8.dp, 4.dp, 8.dp, 0)
+        })
+        selectionBack = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() { clearSelection() }
+        }
+        onBackPressedDispatcher.addCallback(this, selectionBack)
+        propertySheet = PropertySheet(this, mapFrame, ::clearSelection)
+        root.addView(mapFrame, LinearLayout.LayoutParams(-1,0,1f))
         locationStatus = TextView(this).apply { text = "GPS off · Tap GPS to enable"; setTextColor(Color.WHITE); setPadding(16,8,16,4) }
         root.addView(TextView(this).apply { text="© OpenStreetMap contributors · ODbL · Sources: Info"; textSize=11f; setTextColor(Color.WHITE); setPadding(12,3,12,0); setOnClickListener { showInfo() } })
         root.addView(locationStatus)
@@ -141,7 +166,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private fun loadMap(installed: Region, resetCamera: Boolean = true) {
         ready=false
         LocalTiles.lastError=null
-        parcelGeneration++;viewportGeneration++
+        clearSelection()
+        viewportGeneration++
         val camera=map?.cameraPosition
         map?.setMinZoomPreference(installed.manifest.getInt("minzoom").toDouble())
         map?.setMaxZoomPreference(19.0)
@@ -149,8 +175,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
             style.addSource(GeoJsonSource("parcels", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(FillLayer("parcel-fill", "parcels").withProperties(fillColor("#ffb547"), fillOpacity(0.025f)))
             style.addLayer(LineLayer("parcel-line", "parcels").withProperties(lineColor("#b27a25"), lineWidth(1.1f)))
-            style.addSource(GeoJsonSource("selection", FeatureCollection.fromFeatures(arrayOf<Feature>())))
-            style.addLayer(LineLayer("selected-line", "selection").withProperties(lineColor("#ffffff"), lineWidth(4f)))
+            style.addSource(GeoJsonSource("selection", EMPTY_SELECTION, GeoJsonOptions().withTolerance(0f)))
+            style.addLayer(FillLayer("selected-fill", "selection").withProperties(fillColor(SELECTION_COLOR), fillOpacity(0.27f)))
+            style.addLayer(LineLayer("selected-halo", "selection").withProperties(
+                lineColor("#514700"), lineWidth(6f), lineJoin(Property.LINE_JOIN_ROUND)))
+            style.addLayer(LineLayer("selected-line", "selection").withProperties(
+                lineColor(SELECTION_COLOR), lineWidth(3.5f), lineJoin(Property.LINE_JOIN_ROUND)))
             style.addSource(GeoJsonSource("gps", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(CircleLayer("gps-dot", "gps").withProperties(circleColor("#298cff"),circleRadius(8f),circleStrokeColor("#ffffff"),circleStrokeWidth(3f)))
             for(name in installed.parcelLayerIds) style.getLayer(name)?.setProperties(visibility(if(parcelVisible) Property.VISIBLE else Property.NONE))
@@ -169,6 +199,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         if(!ready) return false
         val inspectLand = publicLandVisible && installed.publicLandPackages.any { it.contains(point.latitude,point.longitude) }
         if(!parcelVisible && !inspectLand) return false
+        clearSelection()
         if(!inspectLand && !installed.containsParcel(point.latitude,point.longitude)) {
             sheet("Property coverage unavailable","Property records are not downloaded here. This does not mean the land has no owner.")
             return true
@@ -183,18 +214,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
         parcelWork.execute {
             try {
                 val features = if(inspectParcels) installed.select(point.latitude,point.longitude) else emptyList()
-                val land = if(inspectLand) installed.publicLandAt(point.latitude,point.longitude) else emptyList()
-                val landDetails = land.joinToString("\n\n")
+                // Shading is a display preference. Enabled evidence still informs a parcel lookup.
+                val land = if(inspectLand || features.isNotEmpty()) installed.publicLandAt(point.latitude,point.longitude) else emptyList()
+                val firstLandGeometry = if (features.isEmpty()) land.firstOrNull()?.let {
+                    ParcelDatabase.geometry(it.pack, it.key)
+                } else null
                 runOnUiThread {
                     if(destroyed || generation!=parcelGeneration || region!==installed) return@runOnUiThread
                     lastSelectionMs=android.os.SystemClock.elapsedRealtime()-started
                     when {
-                        features.isEmpty() && land.isNotEmpty() -> sheet("Public-land records", "$landDetails\n\nLegal public access: Unknown")
-                        !inspectParcels -> sheet("Zoom in to inspect properties", "Zoom to level 14 for parcel selection. Legal public access: Unknown.")
+                        firstLandGeometry != null -> showSelection(point, firstLandGeometry, land = land, selectedLand = land.first())
+                        !inspectParcels -> sheet("Zoom in to inspect properties", "Zoom to level 14 for parcel selection. Public access is unverified.")
                         features.isEmpty() -> sheet("Property coverage unavailable","No downloaded property record covers this point. Ownership and public access remain unknown.")
-                        features.size>1 -> androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Overlapping parcels")
-                            .setItems(features.map { "Tax lot ${value(it,"TAXLOT")} · ${value(it,"source_package")}" }.toTypedArray()) { _, index -> showParcel(features[index],landDetails) }.show()
-                        else -> showParcel(features.first(),landDetails)
+                        features.size>1 -> AlertDialog.Builder(this).setTitle("Overlapping parcels")
+                            .setItems(features.map { feature ->
+                                listOfNotNull(feature.field("OWNERNAME") ?: feature.field("TAXLOT"),
+                                    feature.field("source_package")).joinToString(" · ")
+                            }.toTypedArray()) { _, index ->
+                                if (generation == parcelGeneration) {
+                                    val selected = features[index]
+                                    showSelection(point, selected.geometry()!!, selected, land)
+                                }
+                            }.show()
+                        else -> showSelection(point, features.first().geometry()!!, features.first(), land)
                     }
                 }
             } catch(error: Exception) {
@@ -237,19 +279,103 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 
-    private fun value(feature: Feature, key: String): String =
-        feature.getProperty(key)?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: "Not available"
+    private fun clearSelection() {
+        parcelGeneration++
+        selectionBack.isEnabled = false
+        if (propertySheet.isOpen) {
+            propertySheet.hide()
+            map?.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(EMPTY_SELECTION)
+        }
+    }
 
-    private fun showParcel(feature: Feature, landDetails: String) {
-        map?.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(feature)
-        val repair=feature.getProperty("geometry_repair_note")?.takeUnless { it.isJsonNull }?.asString?.let { "\n\n$it" } ?: ""
-        val ownerNote=if(feature.hasProperty("owner_data_status")) "\n${value(feature,"owner_data_status")}" else ""
-        val reported=if(feature.hasProperty("REPORTED_OWNERNAME")) "\nReported historical/unverified name: ${value(feature,"REPORTED_OWNERNAME")}" else ""
-        val ownerSource=if(feature.hasProperty("owner_source")) "\nOwnership source: ${value(feature,"owner_source")}" else ""
-        val nearbyRecords = if(landDetails.isBlank()) "" else "\n\nPublic-land records at this point\n$landDetails"
-        val source = if(feature.hasProperty("parcel_source")) "\nParcel publisher: ${value(feature,"parcel_source")}" else ""
-        val parcelNumber = if(feature.hasProperty("parcel_number")) "\nParcel number: ${value(feature,"parcel_number")}" else ""
-        sheet("Property details", "Owner: ${value(feature,"OWNERNAME")}$ownerNote$reported$ownerSource\n\nTax lot: ${value(feature,"TAXLOT")}\nAccount: ${value(feature,"TAXACCT")}$parcelNumber\nAcres: ${value(feature,"ACRES")}\n\nOwnership classification: Unknown\nLegal public access: Unknown\n\nAssessor parcel boundaries are approximate. Owner and agency records do not establish legal public access.\n\nSource extract: ${value(feature,"source_extracted_at")}\nRegion: ${value(feature,"source_package")}$source$repair$nearbyRecords")
+    private fun showSelection(
+        point: LatLng, geometry: org.maplibre.geojson.Geometry, parcel: Feature? = null,
+        land: List<PublicLandHit>, selectedLand: PublicLandHit? = null
+    ) {
+        val currentMap = map ?: return
+        currentMap.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(Feature.fromGeometry(geometry))
+        val otherBoundaries = land.filter { it !== selectedLand }
+        val choose: (() -> Unit)? = if (publicLandVisible && otherBoundaries.isNotEmpty()) ({
+            if (otherBoundaries.size == 1) {
+                selectPublicBoundary(point, land, otherBoundaries.single())
+            } else {
+                AlertDialog.Builder(this).setTitle("Public-land boundaries")
+                    .setItems(otherBoundaries.map { it.label }.toTypedArray()) { _, index ->
+                        selectPublicBoundary(point, land, otherBoundaries[index])
+                    }.show()
+            }
+        }) else null
+        propertySheet.show(PropertyDetails(parcel, land, selectedLand), choose)
+        selectionBack.isEnabled = true
+
+        // Keep a tap near the bottom of the screen above the expanded sheet.
+        val projection = currentMap.projection
+        val tapped = projection.toScreenLocation(point)
+        val visibleHeight = mapView.height - propertySheet.expandedHeight
+        if (tapped.y > visibleHeight - 36.dp && visibleHeight > 0) {
+            val shift = tapped.y - visibleHeight / 2f
+            val center = projection.fromScreenLocation(PointF(mapView.width / 2f, mapView.height / 2f + shift))
+            currentMap.moveCamera(CameraUpdateFactory.newLatLng(center))
+        }
+    }
+
+    private fun selectPublicBoundary(point: LatLng, land: List<PublicLandHit>, hit: PublicLandHit) {
+        val installed = region
+        val generation = ++parcelGeneration
+        parcelWork.execute {
+            try {
+                val geometry = ParcelDatabase.geometry(hit.pack, hit.key)
+                runOnUiThread {
+                    if (!destroyed && generation == parcelGeneration && region === installed) {
+                        showSelection(point, geometry, land = land, selectedLand = hit)
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!destroyed && generation == parcelGeneration) {
+                        Toast.makeText(this, "Unable to open the selected boundary", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showLegend() {
+        val dialog = BottomSheetDialog(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24.dp, 16.dp, 24.dp, 16.dp)
+        }
+        fun label(value: String, size: Float) = TextView(this).apply { text = value; textSize = size }
+        fun item(title: String, color: String, fill: Boolean = true, outline: String = color) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = 40.dp
+            }
+            row.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    setStroke(2.dp, Color.parseColor(outline))
+                    setColor(if (fill) Color.parseColor(color) else Color.TRANSPARENT)
+                    cornerRadius = 3.dp.toFloat()
+                }
+            }, LinearLayout.LayoutParams(24.dp, 18.dp).apply { marginEnd = 12.dp })
+            row.addView(label(title, 15f))
+            content.addView(row)
+        }
+        content.addView(label("Map legend", 22f).apply { ViewCompat.setAccessibilityHeading(this, true) })
+        item("Selected boundary", SELECTION_COLOR, outline = "#514700")
+        item("Assessor parcel boundary", "#B27A25", false)
+        item("Reported public surface ownership", publicLandColor("surface-ownership"))
+        item("Public agency management", publicLandColor("management"))
+        item("Public agency owned or managed", publicLandColor("owned-or-managed"))
+        item("Administrative boundary", publicLandColor("administrative"), false)
+        content.addView(label("Property details", 17f).apply { setPadding(0, 8.dp, 0, 0) })
+        item("Private ownership reported", PRIVATE_COLOR)
+        item("Ownership unknown or unclassified", UNKNOWN_COLOR)
+        content.addView(label("Parcel outlines show boundaries. Check the property details for ownership and access.", 14f))
+        content.addView(Button(this).apply { text = "Close"; setOnClickListener { dialog.dismiss() } })
+        dialog.setContentView(ScrollView(this).apply { addView(content) })
+        dialog.show()
     }
     private fun sheet(title: String, body: String) {
         val dialog = BottomSheetDialog(this)
@@ -465,6 +591,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     override fun onDestroy() { destroyed=true;parcelGeneration++;viewportGeneration++;parcelWork.shutdownNow();legacyWork.shutdownNow();mapView.onDestroy();super.onDestroy() }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) { if(rendererResumed && tilePolicyApplied && !destroyed) mapView.onLowMemory();LocalTiles.trim() } }
     companion object {
+        private val EMPTY_SELECTION = FeatureCollection.fromFeatures(emptyList<Feature>())
         // Native prefetch is a zoom delta, not a geographic ring. Zero avoids an
         // extra lower-zoom tile pyramid on low-memory phones. Tune only with evidence.
         const val PARCEL_PREFETCH_ZOOM_DELTA=0
