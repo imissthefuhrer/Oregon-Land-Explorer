@@ -363,7 +363,8 @@ class OregonExpansionTest {
         assertEquals(input.resolve("v07-packages.json").readText(), installedPackageMarkers().toString())
         val metro = LatLng(45.303983039688205, -122.697225887786)
         val outsideMetro = LatLng(45.30225197918264, -122.6972177971598)
-        val privateLand = LatLng(45.41875180424785, -122.18733490758459)
+        val conflictingLand = LatLng(45.41875180424785, -122.18733490758459)
+        val privateLand = LatLng(45.49272416193365, -122.27303817883669)
         val park = LatLng(45.29979252154192, -122.37411415001583)
         val report = JSONObject()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -381,6 +382,9 @@ class OregonExpansionTest {
             assertEquals("Ownership records differ", conflicting.headline)
             assertEquals(Ownership.PRIVATE, conflicting.parcelOwnership)
             assertEquals(Ownership.PUBLIC, conflicting.pointOwnership)
+            val overlappingEvidence = region.publicLandAt(conflictingLand.latitude, conflictingLand.longitude)
+            assertEquals(setOf(Ownership.PRIVATE, Ownership.PUBLIC), overlappingEvidence.mapNotNull { it.owner?.kind }.toSet())
+            assertEquals(Ownership.PRIVATE, PropertyDetails(null, region.publicLandAt(privateLand.latitude, privateLand.longitude)).pointOwnership)
             assertTrue(region.publicLandAt(park.latitude, park.longitude).map { it.pack.id }.distinct().size >= 3)
 
             fun waitForText(text: String) {
@@ -439,8 +443,13 @@ class OregonExpansionTest {
             assertFalse(device.hasObject(By.text("Reported landowner: Metro")))
             capture("unknown")
             close()
-            select(privateLand, "Privately owned land reported")
-            waitForText("Reported landowner: Portland General Electric")
+            select(conflictingLand, "Ownership records differ")
+            assertTrue(device.hasObject(By.textContains("Portland General Electric")))
+            assertTrue(device.hasObject(By.textContains("USDA Forest Service")))
+            capture("conflicting")
+            close()
+            select(privateLand, "Privately owned land reported", parcel = false)
+            waitForText("Reported landowner: Private owner (name unavailable)")
             capture("private")
             close()
 
@@ -465,7 +474,7 @@ class OregonExpansionTest {
 
             val samples = JSONArray()
             val testPoints = listOf(metro to "Publicly owned land reported", outsideMetro to "Ownership unknown",
-                privateLand to "Privately owned land reported")
+                conflictingLand to "Ownership records differ")
             System.gc()
             Thread.sleep(1000)
             val before = memory()

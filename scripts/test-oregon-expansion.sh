@@ -6,7 +6,7 @@ runner="$package.test/androidx.test.runner.AndroidJUnitRunner"
 testcase=org.oregonlandexplorer.OregonExpansionTest
 capture_evidence() {
   adb logcat -d -b crash > output/evidence/crashes.txt || true
-  for screen in metro collapsed unknown private park legend; do
+  for screen in metro collapsed unknown private conflicting park legend; do
     if adb shell run-as "$package" test -s "files/acceptance/field-$screen.png"; then
       adb exec-out run-as "$package" cat "files/acceptance/field-$screen.png" > "output/evidence/field-$screen.png"
     fi
