@@ -1,11 +1,13 @@
 """Read the public Lincoln County WFS used by the county's map viewer."""
 import json
+from collections import Counter
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
 from shapely.prepared import prep
+from shapely.geometry import shape
 
 from .county import digest, repair
 
@@ -32,7 +34,7 @@ def extract(config, boundary):
     features = []
     audit = {}
     previous = None
-    skipped = []
+    skipped = {}
     offset = 0
     while offset < total:
         raw = request(outputFormat='application/json', srsName='EPSG:4326',
@@ -50,8 +52,9 @@ def extract(config, boundary):
             if previous is not None and source_id <= previous:
                 raise ValueError(f'WFS returned a duplicate or out-of-order parcel ID at row {offset}')
             previous = source_id
-            if row['geometry'] is None:
-                skipped.append(source_id)
+            geometry = shape(row['geometry']) if row['geometry'] else None
+            if geometry is None or geometry.is_empty or geometry.geom_type not in ('Polygon', 'MultiPolygon'):
+                skipped[source_id] = 'empty' if geometry is None or geometry.is_empty else geometry.geom_type
                 continue
             props = {'OBJECTID': source_id, **{target: original.get(field) for target, field in fields.items()}}
             owner = str(props['OWNERNAME'] or '').strip()
@@ -68,14 +71,16 @@ def extract(config, boundary):
         offset += len(rows)
         if offset % 10000 == 0 or offset == total:
             print(f'Lincoln public WFS: reconciled {offset}/{total} rows', flush=True)
-    if count() != total or len(features) < config['minimum_records']:
+    if count() != total or len(features) < config['minimum_records'] or len(skipped) > total // 100:
         raise ValueError('Lincoln County source count changed or spatial coverage dropped during extraction')
+    print('Lincoln WFS rows without usable polygons:', dict(Counter(skipped.values())), flush=True)
     return {'type': 'FeatureCollection', 'features': features}, audit, {
         'source': config['url'], 'publisher': config['publisher'], 'terms': config['terms'],
         'filters': where, 'retrieved_at': retrieved, 'source_editing_info': None, 'object_id_field': oid,
-        'inventory_count': total, 'inventory_sha256': digest(sorted([int(key) for key in audit] + skipped)),
+        'inventory_count': total, 'inventory_sha256': digest(sorted([int(key) for key in audit] + list(skipped))),
         'record_count': len(features), 'nonspatial_source_rows': len(skipped),
         'nonspatial_source_ids_sha256': digest(skipped), 'inventory_reconciled': True,
+        'nonspatial_source_types': dict(Counter(skipped.values())),
         'owner_count': sum(bool(f['properties']['OWNERNAME']) for f in features),
         'repaired_polygons': sum(isinstance(record, dict) for record in audit.values()),
     }
