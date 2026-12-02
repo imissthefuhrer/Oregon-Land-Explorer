@@ -58,7 +58,7 @@ private fun namedOwnership(name: String): Ownership {
     return when {
         identity in publicOwners || governmentName.containsMatchIn(identity) ||
             (identity.endsWith(" county") && identity.removeSuffix(" county") in counties) -> Ownership.PUBLIC
-        identity in setOf("private", "portland general electric") || privateEntity.containsMatchIn(identity) -> Ownership.PRIVATE
+        identity == "private" || identity == "portland general electric" || privateEntity.containsMatchIn(identity) -> Ownership.PRIVATE
         else -> Ownership.UNKNOWN
     }
 }
@@ -83,6 +83,7 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
     private val feeHolder = field("fee_title_holder")
     private val odfFee = pack.id == "oregon-odf-management" && relation == "management" &&
         source == "https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/library_bnd_or_land_management_2026/FeatureServer/0"
+    val hasExplicitFeeTitle = odfFee && feeHolder != null
     val owner: ReportedOwner? = when {
         odfFee -> feeHolder?.let { ReportedOwner(it, namedOwnership(it)) }
         relation == "surface-ownership" -> agency?.takeUnless { normalized(it) == "not stateowned" }?.let {
@@ -96,7 +97,7 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
 
     val management: String? = when {
         odfFee && agency == "LG" && classification == "Local Government" -> "Local government"
-        relation in listOf("management", "owned-or-managed") ->
+        relation == "management" ->
             listOfNotNull(agency, classification?.takeIf { odfFee }).distinct().joinToString(" · ").ifEmpty { null }
         else -> null
     }
@@ -122,10 +123,11 @@ internal class PropertyDetails(parcel: Feature?, val land: List<PublicLandHit>, 
     }
     private val pointRecords = if (selectedLand == null) land else listOf(selectedLand) + land.filter { it !== selectedLand }
     val pointOwners = pointRecords.mapNotNull { it.owner }.distinctBy { ownerIdentity(it.name) }
-    val pointOwnership = pointOwners.map { it.kind }.filter { it != Ownership.UNKNOWN }.distinct().singleOrNull()
-        ?: Ownership.UNKNOWN
-    val discrepancy = pointOwners.size > 1 || pointOwners.any {
-        (assessorOwner != null && ownerIdentity(assessorOwner) != ownerIdentity(it.name)) ||
+    private val pointOwnershipKinds = pointOwners.map { it.kind }.filter { it != Ownership.UNKNOWN }.distinct()
+    val pointOwnership = pointOwnershipKinds.singleOrNull() ?: Ownership.UNKNOWN
+    private val namedPointOwners = pointOwners.filter { ownerIdentity(it.name) != "private" }
+    val discrepancy = namedPointOwners.size > 1 || pointOwnershipKinds.size > 1 || pointOwners.any {
+        (assessorOwner != null && ownerIdentity(it.name) != "private" && ownerIdentity(assessorOwner) != ownerIdentity(it.name)) ||
             (parcelOwnership != Ownership.UNKNOWN && it.kind != Ownership.UNKNOWN && parcelOwnership != it.kind)
     }
 
@@ -147,6 +149,7 @@ internal class PropertyDetails(parcel: Feature?, val land: List<PublicLandHit>, 
     val acres = parcel?.field("ACRES")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
     val sites = pointRecords.mapNotNull { it.site }.distinct()
     val management = pointRecords.mapNotNull { it.management }.distinct()
+    val ownedOrManaged = pointRecords.filter { it.role == "Owned or managed" }.mapNotNull { it.agency }.distinct()
     val administrative = pointRecords.filter { it.role == "Administrative boundary" }.map { it.label }.distinct()
     val hasParcel = parcel != null
     val technical = (listOf(

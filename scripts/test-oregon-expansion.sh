@@ -51,6 +51,8 @@ sample_test importExpansionOffline
 adb shell run-as "$package" cat files/acceptance/import-report.json > output/evidence/import-report.json
 run_test rememberV07InstalledPackages
 adb install -r "$app"
+adb shell am instrument -w -r -e class org.oregonlandexplorer.ParcelDatabaseTest#exactSelectionHandlesHolesMultipolygonsAndSharedEdges "$runner" +  | tee output/evidence/exact-geometry.txt
+grep -q 'OK (1 test)' output/evidence/exact-geometry.txt
 sample_test fieldSelectionOffline
 adb shell run-as "$package" cat files/acceptance/field-selection-report.json > output/evidence/field-selection-report.json
 sample_test exploreInstalledOffline

@@ -374,7 +374,13 @@ class OregonExpansionTest {
 
             val metroParcel = boundingParcel(metro, 77256)
             assertEquals(metroParcel.field("parcel_key"), boundingParcel(outsideMetro, 77256).field("parcel_key"))
-            assertEquals(Ownership.UNKNOWN, PropertyDetails(metroParcel, region.publicLandAt(metro.latitude, metro.longitude)).parcelOwnership)
+            val metroEvidence = region.publicLandAt(metro.latitude, metro.longitude)
+            assertEquals(Ownership.UNKNOWN, PropertyDetails(metroParcel, metroEvidence).parcelOwnership)
+            metroParcel.addStringProperty("OWNERNAME", "Example Timber LLC")
+            val conflicting = PropertyDetails(metroParcel, metroEvidence)
+            assertEquals("Ownership records differ", conflicting.headline)
+            assertEquals(Ownership.PRIVATE, conflicting.parcelOwnership)
+            assertEquals(Ownership.PUBLIC, conflicting.pointOwnership)
             assertTrue(region.publicLandAt(park.latitude, park.longitude).map { it.pack.id }.distinct().size >= 3)
 
             fun waitForText(text: String) {
@@ -427,8 +433,8 @@ class OregonExpansionTest {
             waitForText("Technical details")
             device.findObject(By.text("Technical details")).click()
             assertTrue(device.wait(Until.hasObject(By.textContains("Tax lot:")), 5000))
-            close()
-
+            device.findObject(By.desc("Collapse property details")).click()
+            assertTrue(device.wait(Until.hasObject(By.desc("Expand property details")), 5000))
             select(outsideMetro, "Ownership unknown")
             assertFalse(device.hasObject(By.text("Reported landowner: Metro")))
             capture("unknown")

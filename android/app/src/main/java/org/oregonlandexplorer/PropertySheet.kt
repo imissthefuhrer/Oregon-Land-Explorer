@@ -120,13 +120,14 @@ internal class PropertySheet(
         } else if (details.hasParcel && details.pointOwners.isNotEmpty()) {
             note("Agency ownership reported at the tapped point.")
         }
-        details.management.takeIf { it.isNotEmpty() }?.let { row("Management", it.joinToString("\n")) }
         row("Public access", "Not verified", android.R.drawable.ic_menu_directions)
         if (details.hasParcel) {
             row("Parcel area", details.acres?.let { String.format(java.util.Locale.getDefault(), "%,.2f acres", it) } ?: "Unavailable")
         }
         details.county?.let { row("County", it) }
         details.sites.takeIf { it.isNotEmpty() }?.let { row("Property or park", it.joinToString("\n")) }
+        details.management.takeIf { it.isNotEmpty() }?.let { row("Management", it.joinToString("\n")) }
+        details.ownedOrManaged.takeIf { it.isNotEmpty() }?.let { row("Owned or managed", it.joinToString("\n")) }
         details.administrative.takeIf { it.isNotEmpty() }?.let { row("Administrative boundary", it.joinToString("\n")) }
         chooseBoundary?.let { action("Select public-land boundary", it) }
 

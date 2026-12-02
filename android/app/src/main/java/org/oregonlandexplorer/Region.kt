@@ -93,7 +93,8 @@ class Region(private val context: Context) {
                 add(PublicLandHit(pack, key, JSONObject(properties)))
             }
         }
-    }.sortedWith(compareByDescending<PublicLandHit> { it.owner != null }.thenBy { it.label }.thenBy { it.key })
+    }.sortedWith(compareByDescending<PublicLandHit> { it.hasExplicitFeeTitle }
+        .thenByDescending { it.owner != null }.thenBy { it.label }.thenBy { it.key })
 
     fun legacyViewport(bounds: DoubleArray): FeatureCollection {
         val unique=LinkedHashMap<String,Feature>();var bytes=0
