@@ -165,7 +165,7 @@ class CountyPerformanceTest {
                         androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.anything()).atPosition(0).perform(click())
                     }
                     assertTrue("County owner popup missing",device.wait(Until.hasObject(By.text("Property details")),10000))
-                    assertTrue("Withheld-owner explanation missing",device.wait(Until.hasObject(By.textContains("Withheld from county public download")),10000))
+                    assertTrue("Missing owner must remain unknown",device.wait(Until.hasObject(By.text("Ownership unknown")),10000))
                     device.executeShellCommand("screencap -p /sdcard/Download/ole-evidence/county-owner-withheld.png")
                     device.pressBack()
                 }

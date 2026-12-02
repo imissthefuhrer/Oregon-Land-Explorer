@@ -112,9 +112,9 @@ class OfflineMapTest {
             assertTrue(device.click(clickX,clickY))
             Thread.sleep(1000)
             onView(withText("Property details")).check(matches(isDisplayed()))
-            onView(withText(containsString("Tax lot: $expectedTaxlot"))).check(matches(isDisplayed()))
-            onView(withText(containsString("Owner: $expectedOwner"))).check(matches(isDisplayed()))
-            onView(withText(containsString("Legal public access: Unknown"))).check(matches(isDisplayed()))
+            onView(withText("Assessor owner: $expectedOwner")).check(matches(isDisplayed()))
+            onView(withText("Public access: Not verified")).check(matches(isDisplayed()))
+            onView(withText(containsString("Tax lot: $expectedTaxlot"))).check(matches(withEffectiveVisibility(Visibility.GONE)))
             device.executeShellCommand("screencap -p /sdcard/Download/ole-evidence/offline-parcel.png")
             device.pressBack()
             scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(44.7,-123.2),15.0)) }

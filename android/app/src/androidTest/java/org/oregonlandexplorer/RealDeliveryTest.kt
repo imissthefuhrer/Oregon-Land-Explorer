@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
@@ -133,8 +134,18 @@ class RealDeliveryTest {
                 androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.anything()).atPosition(index).perform(androidx.test.espresso.action.ViewActions.click())
             }
             assertTrue("Property popup absent at $name",device.wait(Until.hasObject(By.text("Property details")),10000))
-            assertTrue("Displayed real owner mismatch at $name",device.hasObject(By.textContains("Owner: $expectedOwner")))
-            if(unknownDate) assertTrue("Unknown ownership snapshot misrepresented at $name",device.hasObject(By.textContains("Ownership snapshot date unknown")))
+            val fieldSheet = context.packageManager.getPackageInfo(context.packageName, 0).versionName == "0.8.0"
+            val ownerLine = if (fieldSheet) "Assessor owner: $expectedOwner" else "Owner: $expectedOwner"
+            assertTrue("Displayed real owner mismatch at $name",device.hasObject(By.textContains(ownerLine)))
+            if (unknownDate && fieldSheet) {
+                repeat(4) {
+                    if (!device.hasObject(By.text("Technical details"))) device.findObject(By.scrollable(true))?.scroll(Direction.DOWN, .85f)
+                }
+                device.findObject(By.text("Technical details")).click()
+                assertTrue(device.wait(Until.hasObject(By.textContains("Ownership snapshot date unknown")), 5000))
+            } else if (unknownDate) {
+                assertTrue("Unknown ownership snapshot misrepresented at $name",device.hasObject(By.textContains("Ownership snapshot date unknown")))
+            }
             checks.put(JSONObject().put("place",name).put("exact_owner_equal_to_private_input",true).put("tap_to_check_ms",SystemClock.elapsedRealtime()-begin))
             device.executeShellCommand("screencap -p /sdcard/Download/private-evidence/$label-${name.replace(' ','-')}.png")
             device.pressBack()
