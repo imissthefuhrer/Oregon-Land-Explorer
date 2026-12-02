@@ -60,6 +60,10 @@ object ParcelDatabase {
             require(scalar("PRAGMA application_id").toInt()==APPLICATION_ID && scalar("PRAGMA user_version")=="2") { "Unsupported parcel database" }
             require(scalar("SELECT count(*) FROM sqlite_master WHERE type IN ('view','trigger')")=="0") { "Executable database schema is not supported" }
             require(scalar("SELECT count(*) FROM parcels").toInt()==manifest.getInt("parcel_count")) { "Parcel count mismatch" }
+            if (sourceScoped && manifest.getString("kind") == "parcels") {
+                require(scalar("SELECT count(*) FROM parcels WHERE owner IS NOT NULL AND trim(owner) != ''").toInt() ==
+                    manifest.getInt("owner_count")) { "Parcel owner count mismatch" }
+            }
             require(scalar("SELECT value FROM metadata WHERE key='cell_scale'")==CELL_SCALE.toString()) { "Unsupported spatial grid" }
             require(scalar("SELECT count(*) FROM parcel_bounds").toInt()==manifest.getInt("parcel_count")) { "Spatial count mismatch" }
             require(scalar("SELECT value FROM metadata WHERE key='extracted_at'")==manifest.getString("extracted_at")) { "Source date mismatch" }

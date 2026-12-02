@@ -25,17 +25,20 @@ from .packages import finish, sha
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--clackamas', action='store_true', help='Continuous outdoor coverage for the four-county expansion')
+    area = parser.add_mutually_exclusive_group()
+    area.add_argument('--clackamas', action='store_true', help='Continuous outdoor coverage for the four-county expansion')
+    area.add_argument('--north-coast', action='store_true', help='Shared outdoor coverage for the three North Coast counties')
     args = parser.parse_args()
-    id = 'north-willamette-outdoors' if args.clackamas else 'marion-outdoors'
-    work=Path('work') / (id if args.clackamas else 'county-vector');work.mkdir(parents=True,exist_ok=True)
+    id = 'north-coast-outdoors' if args.north_coast else 'north-willamette-outdoors' if args.clackamas else 'marion-outdoors'
+    work=Path('work') / (id if args.clackamas or args.north_coast else 'county-vector');work.mkdir(parents=True,exist_ok=True)
     output=Path('output/county-basemap');root=output/id;root.mkdir(parents=True,exist_ok=True)
-    if args.clackamas:
+    if args.clackamas or args.north_coast:
         from shapely.ops import unary_union
         from .oregon_layers import CONFIG, boundaries
         source_config=json.loads(CONFIG.read_text())
         counties=boundaries(source_config)
-        county=unary_union([counties[name] for name in ('clackamas','marion','washington','yamhill')])
+        names = ('lincoln', 'tillamook', 'clatsop') if args.north_coast else ('clackamas','marion','washington','yamhill')
+        county=unary_union([counties[name] for name in names])
         boundary_source=source_config['county_boundary']
         from shapely.geometry import mapping
         boundary={'type':'FeatureCollection','features':[{'type':'Feature','properties':{},'geometry':mapping(county)}]}
@@ -47,6 +50,13 @@ def main():
     w,s,e,n=county.bounds; bounds=[w-.025,s-.025,e+.025,n+.025]
     config={'id':id,'name':'North Willamette Valley outdoor basemap' if args.clackamas else 'All Marion County outdoor basemap','bbox':bounds,'minzoom':8,'maxzoom':15,'revision':int(os.environ.get('OLE_DATA_REVISION','1')),
             'targets':json.loads(Path('regions/corridor.json').read_text())['targets']}
+    if args.north_coast:
+        config.update(name='Oregon North Coast outdoor basemap', targets=[
+            {'name': 'Lincoln City and Devil’s Lake', 'bbox': [-124.035, 44.949, -123.98, 45.007],
+             'required_classes': ['roads:footway', 'water:water', 'waterway:coastline']},
+            {'name': 'Oregon Coast forest roads', 'bbox': [-123.92, 44.97, -123.68, 45.12],
+             'required_classes': ['roads:track']},
+        ])
     url=os.environ.get('OLE_OSM_SOURCE','https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf')
     allowed={'https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf':'Geofabrik Oregon',
              'https://download.openstreetmap.fr/extracts/north-america/us-west.osm.pbf':'OpenStreetMap France US West'}
@@ -93,6 +103,8 @@ def main():
                   county_intersecting_tiles_verified=required,explicit_empty_tiles=empties,
                   maxzoom_feature_classes_with_edge_duplicates=dict(classes),
                   missing_roads_or_trails='OSM omissions are not comprehensively established. Target name audit included; mapped access tags do not establish legal access.')
+    if args.north_coast:
+        assert all(classes[key] for key in ('land:beach', 'waterway:coastline', 'roads:track', 'roads:path'))
     write(output/'county-vector-validation.json',report)
     write(root/'source-metadata.json',{'url':url,'sha256':sha(source),'osmium':json.loads((work/'source-info.json').read_text()),
         'tool':'Tilemaker v3.2.0','schema':'oregon-outdoor-v1','license':'https://opendatacommons.org/licenses/odbl/1-0/',

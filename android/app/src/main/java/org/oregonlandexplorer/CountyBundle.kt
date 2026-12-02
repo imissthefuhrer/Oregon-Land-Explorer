@@ -16,6 +16,7 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
         val descriptions=manifest.getJSONArray("packages")
         if (manifest.getInt("schema_version") >= 2) {
             var parcels = 0
+            var owners = 0
             val county = manifest.getString("county")
             for(i in 0 until descriptions.length()) {
                 val entry = descriptions.getJSONObject(i)
@@ -24,12 +25,17 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
                 require(pack.id == id && pack.kind == entry.getString("kind"))
                 require(pack.payloadBytes == entry.getLong("installed_bytes"))
                 if(pack.kind == "parcels") {
-                    require(pack.manifest.getString("county") == county && pack.manifest.getInt("owner_count") == 0)
-                    parcels += pack.manifest.getInt("parcel_count")
+                    require(pack.manifest.getString("county") == county)
+                    val count = pack.manifest.getInt("parcel_count")
+                    val named = pack.manifest.getInt("owner_count")
+                    require(named in 0..count) { "Invalid parcel owner count" }
+                    owners += named
+                    parcels += count
                 }
                 if (pack.kind == "public-land") require(pack.manifest.getInt("owner_count") == 0)
             }
             require(parcels == manifest.getInt("parcel_count")) { "Bundle parcel count mismatch" }
+            require(owners == manifest.getInt("owner_count")) { "Bundle owner count mismatch" }
             return
         }
         var parcels=0;var owners=0
@@ -68,7 +74,8 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
                         2, 3 -> {
                             val fips = m.getString("county")
                             require(OregonCounty.name(fips) != null && m.getString("id")=="county-$fips")
-                            require(m.getInt("parcel_count") > 0 && m.getInt("owner_count") == 0)
+                            val parcelCount = m.getInt("parcel_count")
+                            require(parcelCount > 0 && m.getInt("owner_count") in 0..parcelCount)
                             require(extras.length() == 0 && descriptions.length() in 2..32)
                             val kinds = (0 until descriptions.length()).map { descriptions.getJSONObject(it).getString("kind") }
                             val parcels = kinds.count { it == "parcels" }

@@ -1,4 +1,4 @@
-"""Assemble one county installation ZIP from validated owner-free packages."""
+"""Assemble one county installation ZIP from validated map packages."""
 import argparse
 import json
 from pathlib import Path
@@ -17,9 +17,10 @@ def build(fips, output, archives):
         with ZipFile(archive) as package:
             m = json.loads(package.read('manifest.json'))
             if m['kind'] == 'parcels':
-                if m['county'] != fips or m['owner_count'] != 0:
-                    raise ValueError(f'{archive}: unexpected county or owner attributes')
+                if m['county'] != fips or not 0 <= m['owner_count'] <= m['parcel_count']:
+                    raise ValueError(f'{archive}: unexpected county or owner count')
                 manifest['parcel_count'] += m['parcel_count']
+                manifest['owner_count'] += m['owner_count']
             if m['kind'] == 'public-land' and (m['county'] != '41000' or m['owner_count'] != 0):
                 raise ValueError(f'{archive}: expected an owner-free statewide layer')
             installed = sum(entry.file_size for entry in package.infolist())

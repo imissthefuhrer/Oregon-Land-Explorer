@@ -14,6 +14,39 @@
       "minimum_records": 100000
     },
     {
+      "id": "lincoln-parcels",
+      "name": "Lincoln County parcels",
+      "county": "41041",
+      "county_name": "Lincoln",
+      "url": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer/20",
+      "publisher": "Oregon Department of Forestry, Lincoln County tax lots",
+      "terms": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer",
+      "fields": {"TAXLOT": "MapTaxlot", "TAXACCT": "PRIMACCNUM", "ACRES": "TaxlotAcre", "OWNERNAME": "OWNERLINE1"},
+      "minimum_records": 25000
+    },
+    {
+      "id": "tillamook-parcels",
+      "name": "Tillamook County parcels",
+      "county": "41057",
+      "county_name": "Tillamook",
+      "url": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer/28",
+      "publisher": "Oregon Department of Forestry, Tillamook County tax lots",
+      "terms": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer",
+      "fields": {"TAXLOT": "MapTaxlot", "TAXACCT": "PRIMACCNUM", "ACRES": "TaxlotAcre", "OWNERNAME": "OWNERLINE1"},
+      "minimum_records": 15000
+    },
+    {
+      "id": "clatsop-parcels",
+      "name": "Clatsop County parcels",
+      "county": "41007",
+      "county_name": "Clatsop",
+      "url": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer/3",
+      "publisher": "Oregon Department of Forestry, Clatsop County tax lots",
+      "terms": "https://gis.odf.oregon.gov/ags1/rest/services/WebMercator/TaxlotsDisplay/MapServer",
+      "fields": {"TAXLOT": "MapTaxlot", "TAXACCT": "PRIMACCNUM", "ACRES": "TaxlotAcre", "OWNERNAME": "OWNERLINE1"},
+      "minimum_records": 15000
+    },
+    {
       "id": "oregon-blm",
       "name": "BLM Oregon surface jurisdiction",
       "url": "https://services1.arcgis.com/KbxwQRRfWyEYLgp4/arcgis/rest/services/BLM_OR_Management_Ownership_Polygon_Hub/FeatureServer/0",

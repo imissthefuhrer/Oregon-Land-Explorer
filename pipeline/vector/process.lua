@@ -30,6 +30,7 @@ function way_function()
         else MinZoom(11) end
     end
     if Find("railway")=="rail" then Layer("rail",false); attrs("rail"); MinZoom(11) end
+    if Find("natural")=="coastline" then Layer("waterway",false); attrs("coastline"); MinZoom(8) end
     local waterway=Find("waterway")
     if waterway~="" then Layer("waterway",false); attrs(waterway); MinZoom(waterway=="river" and 8 or 12) end
     if not IsClosed() then return end
@@ -41,6 +42,7 @@ function way_function()
     elseif leisure=="park" or leisure=="nature_reserve" or Find("boundary")=="national_park" then class="park"
     elseif landuse=="farmland" or landuse=="farmyard" or landuse=="orchard" or landuse=="vineyard" then class="farmland"
     elseif natural=="wetland" then class="wetland"
+    elseif natural=="beach" then class="beach"
     elseif natural=="scrub" or natural=="grassland" or landuse=="meadow" or landuse=="grass" then class="grass"
     end
     if class~="" then Layer("land",true); attrs(class); MinZoom(8) end

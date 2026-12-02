@@ -46,9 +46,12 @@ def validate_vector(path, config, allow_empty=False):
                         props=feature['properties']; found[layer+':'+props.get('class','')]+=1
                         if props.get('name'): labels.add(props['name'])
                         if layer=='land' and props.get('class')=='park' and props.get('name'): parks.add(props['name'])
-            assert any(k.startswith('roads:') for k in found), target
-            assert found['land:park']>0 and found['water:water']>0, target
-            assert any(found['roads:'+kind]>0 for kind in ['path','footway','cycleway']), target
+            if 'required_classes' in target:
+                assert all(found[key] > 0 for key in target['required_classes']), (target, found)
+            else:
+                assert any(k.startswith('roads:') for k in found), target
+                assert found['land:park']>0 and found['water:water']>0, target
+                assert any(found['roads:'+kind]>0 for kind in ['path','footway','cycleway']), target
             targets.append({**target,'park_polygon_names':sorted(parks),'tile_feature_counts_with_edge_duplicates':dict(found),'names':sorted(labels)})
     assert all(counts[k]>0 for k in ['roads','water','waterway','land','place'])
     # Name audit against OPRD's published maps: absence of a name does not prove absent geometry.

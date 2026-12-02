@@ -97,6 +97,13 @@ def extract(config, boundary=None):
                     for output, name in fields.items():
                         value = original[name]
                         props[output] = codes[name].get(value, value) if for_state else value
+                    if 'OWNERNAME' in fields:
+                        owner = str(props['OWNERNAME'] or '').strip()
+                        props['OWNERNAME'] = owner if owner.casefold() not in {
+                            '', 'unknown', 'not available', 'withheld', 'n/a', 'none', 'null',
+                        } else None
+                        if props['OWNERNAME']:
+                            props['owner_data_status'] = 'County owner field published by ODF. Verify current ownership with the county assessor.'
                     if 'agency' in config:
                         props['agency'] = config['agency']
                     feature = {'type': 'Feature', 'id': source_id, 'properties': props, 'geometry': row['geometry']}
@@ -136,6 +143,7 @@ def extract(config, boundary=None):
         'retrieved_at': retrieved, 'source_editing_info': metadata.get('editingInfo'),
         'object_id_field': oid, 'inventory_count': len(ids), 'inventory_sha256': digest(ids),
         'record_count': len(features), 'out_of_state_candidates_excluded': excluded,
+        'owner_count': sum(bool(f['properties'].get('OWNERNAME')) for f in features),
         'nonspatial_source_rows': len(missing_geometry),
         'nonspatial_source_ids_sha256': digest(sorted(missing_geometry)),
         'inventory_reconciled': len(ids) == len(features) + excluded + len(missing_geometry),
@@ -228,7 +236,7 @@ def build(config, output, boundary, revision):
         'extracted_at': report['retrieved_at'], 'parcel_source': config['url'],
         'attribution': config['publisher'] + ' · ' + config['terms'],
         'minzoom': 8 if public else 12, 'maxzoom': 13 if public else 16,
-        'parcel_schema': 'oregon-parcels-v2', 'parcel_count': len(data['features']), 'owner_count': 0,
+        'parcel_schema': 'oregon-parcels-v2', 'parcel_count': len(data['features']), 'owner_count': report['owner_count'],
         'source_namespace': config['id'], 'identity_strategy': 'source-objectid-v1'
     }
     if public:
