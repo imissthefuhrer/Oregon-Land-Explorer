@@ -19,21 +19,27 @@ adb shell cmd connectivity airplane-mode enable
 adb shell svc wifi disable
 adb shell svc data disable
 copy_to_app output/marion/Marion-County-Offline-v0.6.0.zip
+copy_to_app output/marion/gervais-original-aerial.olepack
 run_test() {
   adb shell am instrument -w -r -e class "$testcase#$1" "$runner" | tee "output/evidence/$1.txt"
   grep -q 'OK (1 test)' "output/evidence/$1.txt"
 }
 run_test importMarionBeforeUpgrade
+adb shell run-as "$package" rm files/acceptance/Marion-County-Offline-v0.6.0.zip
 adb install -r "$app"
-for path in output/install/Clackamas-County.zip output/install/oregon-*.olepack output/install/acceptance-points.json; do
+for path in output/install/Clackamas-and-Oregon-Public-Lands.zip output/install/acceptance-points.json output/fixtures/*; do
   copy_to_app "$path"
 done
-adb shell am instrument -w -r -e class "$testcase#installAndExploreOffline" "$runner" > output/evidence/installAndExploreOffline.txt &
-test_pid=$!
-while kill -0 "$test_pid" 2>/dev/null; do
-  adb shell dumpsys meminfo "$package" >> output/evidence/pss.txt
-  sleep 5
-done
-wait "$test_pid"
-cat output/evidence/installAndExploreOffline.txt
-grep -q 'OK (1 test)' output/evidence/installAndExploreOffline.txt
+sample_test() {
+  run_test "$1" &
+  local test_pid=$!
+  while kill -0 "$test_pid" 2>/dev/null; do
+    adb shell dumpsys meminfo "$package" >> "output/evidence/$1-pss.txt"
+    sleep 1
+  done
+  wait "$test_pid"
+}
+sample_test importExpansionOffline
+adb shell run-as "$package" cat files/acceptance/import-report.json > output/evidence/import-report.json
+sample_test exploreInstalledOffline
+adb shell run-as "$package" cat files/acceptance/exploration-report.json > output/evidence/exploration-report.json

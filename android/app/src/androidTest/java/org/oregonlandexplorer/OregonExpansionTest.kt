@@ -1,18 +1,40 @@
 package org.oregonlandexplorer
 
+import android.Manifest
+import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.Debug
 import android.os.SystemClock
+import android.provider.MediaStore
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onData
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.Until
+import org.hamcrest.Matchers
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.style.layers.Property
 import java.io.File
 
 class OregonExpansionTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val input = File(context.filesDir, "acceptance")
+    private val device = UiDevice.getInstance(instrumentation)
+
     private fun marionSnapshot(region: Region, targets: JSONArray): JSONObject {
         val parcelPacks = region.parcelPackages.filter { it.manifest.optString("source_namespace") == "marion-open" }
         assertEquals(16, parcelPacks.size)
@@ -47,41 +69,134 @@ class OregonExpansionTest {
     }
 
     @Test fun importMarionBeforeUpgrade() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = PackageStore(context)
         store.installBundled()
         File(context.filesDir, "acceptance/Marion-County-Offline-v0.6.0.zip").inputStream().use {
             assertEquals(18,store.importDownload(it))
         }
         store.enableCountyMaps()
-        File(context.filesDir,"acceptance/marion-reference.json")
+        input.resolve("gervais-original-aerial.olepack").inputStream().use { store.importPackage(it) }
+        store.setEnabled("gervais-original-parcels", false)
+        input.resolve("marion-reference.json")
             .writeText(marionSnapshot(Region(context), marionTargets()).toString())
     }
 
-    @Test fun installAndExploreOffline() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val context = instrumentation.targetContext
-        val input = File(context.filesDir,"acceptance")
+    private fun checkOffline() {
+        assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
+        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
+    }
+
+    private fun ready(scenario: ActivityScenario<MainActivity>, condition: (MainActivity) -> Boolean = { true }) {
+        val deadline = SystemClock.elapsedRealtime() + 600000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            var ready = false
+            scenario.onActivity { ready = it.ready && condition(it) }
+            if (ready) return
+            if (device.hasObject(By.text("Import results")) && device.hasObject(By.textContains("0 of 1 files imported"))) {
+                val message = device.findObject(By.textContains("0 of 1 files imported"))?.text
+                fail("Expansion import failed: $message")
+            }
+            Thread.sleep(250)
+        }
+        fail("Offline map did not become ready")
+    }
+
+    private fun menu(item: String) {
+        onView(withText("Region")).perform(click())
+        onData(Matchers.equalTo(item)).perform(click())
+    }
+
+    @Test fun importExpansionOffline() {
+        checkOffline()
+        val bundleName = "Clackamas-and-Oregon-Public-Lands.zip"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, bundleName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+        try {
+            context.contentResolver.openOutputStream(uri)!!.use { out ->
+                input.resolve(bundleName).inputStream().use { it.copyTo(out, 65536) }
+            }
+            context.contentResolver.update(uri, ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }, null, null)
+            assertTrue(input.resolve(bundleName).delete())
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                ready(scenario)
+                menu("Import complete county ZIP")
+                if (!device.wait(Until.hasObject(By.text(bundleName)), 3000)) {
+                    device.findObject(By.desc("Show roots"))?.click()
+                    device.wait(Until.findObject(By.text("Downloads")), 5000)?.click()
+                }
+                val file = device.findObject(UiSelector().text(bundleName))
+                assertTrue("Expansion ZIP missing from Android Files", file.waitForExists(10000))
+                file.longClick()
+                val open = device.wait(Until.findObject(By.text("Open")), 5000)
+                    ?: device.findObject(By.text("OPEN")) ?: device.findObject(By.desc("Open"))
+                    ?: device.findObject(By.res("com.google.android.documentsui", "action_menu_select"))
+                    ?: device.findObject(By.res("com.android.documentsui", "action_menu_select"))
+                assertNotNull("Files did not offer ZIP document selection", open)
+                val started = SystemClock.elapsedRealtime()
+                open!!.click()
+                ready(scenario) {
+                    val region = it.region!!
+                    region.publicLandPackages.size == 6 && region.packages.any { pack -> pack.id == "north-willamette-outdoors" }
+                        && region.parcelPackages.any { pack -> pack.id == "clackamas-parcels" }
+                }
+                assertTrue(device.wait(Until.hasObject(By.textContains("8 map packages installed")), 5000))
+                input.resolve("import-report.json").writeText(JSONObject()
+                    .put("result", "PASS").put("packages", 8)
+                    .put("files_picker_import_ms", SystemClock.elapsedRealtime() - started).toString())
+            }
+        } finally {
+            context.contentResolver.delete(uri, null, null)
+        }
+    }
+
+    private fun checkParksUpdateAndRollback(store: PackageStore) {
+        val parks = store.installed().single { it.id == "oregon-parks" }
+        val before = store.installed().associate { it.id to it.directory }
+        val failed = runCatching {
+            input.resolve("parks-invalid.olepack").inputStream().use { store.importDownload(it) }
+        }.exceptionOrNull()
+        assertTrue("Corrupt park update must fail its checksum", failed?.message?.contains("Checksum mismatch") == true)
+        assertEquals(before, store.installed().associate { it.id to it.directory })
+        input.resolve("parks-update.olepack").inputStream().use { assertEquals(1, store.importDownload(it)) }
+        assertTrue(store.hasPrevious(parks.id))
+        val advanced = store.installed().single { it.id == parks.id }
+        assertEquals(parks.manifest.getInt("revision") + 1, advanced.manifest.getInt("revision"))
+        store.rollback(parks.id)
+        assertEquals(before, store.installed().associate { it.id to it.directory })
+    }
+
+    private fun memory(): JSONObject {
+        val info = Debug.MemoryInfo()
+        Debug.getMemoryInfo(info)
+        return JSONObject().put("pss_kib", info.totalPss)
+            .put("native_alloc_bytes", Debug.getNativeHeapAllocatedSize())
+            .put("directory_cache_bytes", LocalTiles.cacheBytes())
+            .put("fd_count", File("/proc/self/fd").list()?.size ?: -1)
+    }
+
+    @Test fun exploreInstalledOffline() {
+        checkOffline()
         val store = PackageStore(context)
-        val device = UiDevice.getInstance(instrumentation)
-        assertEquals("1",device.executeShellCommand("settings get global airplane_mode_on").trim())
-        input.resolve("Clackamas-County.zip").inputStream().use { assertEquals(2,store.importDownload(it)) }
-        val layerFiles = input.listFiles()!!.filter { it.name.endsWith(".olepack") }.sortedBy { it.name }
-        assertEquals(6,layerFiles.size)
-        for(file in layerFiles) file.inputStream().use { store.importPackage(it) }
+        checkParksUpdateAndRollback(store)
+        assertFalse("Existing parcel enable preference lost", store.installed().single { it.id == "gervais-original-parcels" }.enabled)
         val region = Region(context)
         val reference = input.resolve("marion-reference.json").readText()
         assertTrue("Marion package bytes, owner or geometry changed after upgrade",
             marionSnapshot(region, marionTargets()).toString() == reference)
         val clackamas = region.parcelPackages.single { it.id == "clackamas-parcels" }
-        val largest = ParcelDatabase.open(clackamas.parcelFile).use { db ->
-            db.rawQuery("SELECT parcel_key, length(geometry) AS size FROM parcels ORDER BY size DESC LIMIT 1", null).use {
-                assertTrue(it.moveToFirst())
-                assertTrue("A real Clackamas polygon should exercise chunked reads", it.getInt(1) > 512 * 1024)
-                it.getString(0)
-            }
-        }
-        assertNotNull("Large real Clackamas polygon lookup", ParcelDatabase.lookup(clackamas, largest)?.geometry())
+        assertEquals(164101, clackamas.manifest.getInt("parcel_count"))
+        val large = JSONObject(input.resolve("largest-clackamas.json").readText())
+        assertTrue("A real Clackamas polygon should exercise chunked reads", large.getInt("bytes") > 512 * 1024)
+        assertTrue("Exact lookup missed the largest Clackamas parcel", ParcelDatabase.hits(
+            clackamas, large.getDouble("lat"), large.getDouble("lon")
+        ).any { it.getStringProperty("parcel_key") == large.getString("key") })
         val cases = JSONArray(input.resolve("acceptance-points.json").readText())
         for(i in 0 until cases.length()) {
             val point = cases.getJSONObject(i)
@@ -95,9 +210,12 @@ class OregonExpansionTest {
             } else {
                 assertTrue(point.getString("label"),hits.any { it.getNumberProperty("OBJECTID").toLong()==point.getLong("object_id") })
                 if(id=="clackamas-parcels") {
-                    val selected = region.select(lat,lon)
-                    assertTrue(selected.isNotEmpty())
-                    assertTrue(selected.all { it.getProperty("OWNERNAME")?.isJsonNull != false })
+                    val selected = region.select(lat,lon).single {
+                        it.getNumberProperty("OBJECTID").toLong() == point.getLong("object_id") &&
+                            it.getStringProperty("source_package") == clackamas.manifest.getString("name")
+                    }
+                    assertTrue(selected.getProperty("OWNERNAME")?.isJsonNull != false)
+                    assertFalse("Clackamas tax lot missing at fixture", selected.getStringProperty("TAXLOT").isNullOrBlank())
                 } else {
                     assertTrue(region.publicLandAt(lat,lon).any { it.contains(point.getString("agency")) })
                 }
@@ -107,25 +225,100 @@ class OregonExpansionTest {
         assertFalse(Region(context).publicLandPackages.any { it.id=="oregon-parks" })
         store.setEnabled("oregon-parks",true)
 
+        val navigationPss = JSONArray()
+        val targets = marionTargets()
+        val marion = targets.getJSONObject(0)
+        val north = cases.getJSONObject(0)
+        val report = JSONObject().put("largest_clackamas_geometry_bytes", large.getInt("bytes"))
+            .put("marion_owners", 115870).put("real_polygon_and_gap_checks", cases.length())
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            var ready = false
-            val deadline = SystemClock.elapsedRealtime()+120000
-            while(!ready && SystemClock.elapsedRealtime()<deadline) {
-                scenario.onActivity { ready = it.ready }
-                Thread.sleep(100)
+            ready(scenario)
+            fun layers(parcels: String, publicLand: String) {
+                scenario.onActivity { activity ->
+                    val style = activity.map!!.style!!
+                    assertEquals(parcels, style.getLayer("parcel-line-clackamas-parcels")!!.visibility.value)
+                    assertEquals(publicLand, style.getLayer("public-land-fill-oregon-parks")!!.visibility.value)
+                }
             }
-            assertTrue("Offline map startup",ready)
-            repeat(120) { index ->
-                val point = cases.getJSONObject(index % cases.length())
+            layers(Property.VISIBLE, Property.VISIBLE)
+            onView(withText("Parcels")).perform(click())
+            layers(Property.NONE, Property.VISIBLE)
+            menu("Hide public-land shading")
+            layers(Property.NONE, Property.NONE)
+            onView(withText("Parcels")).perform(click())
+            layers(Property.VISIBLE, Property.NONE)
+            menu("Show public-land shading")
+            layers(Property.VISIBLE, Property.VISIBLE)
+            menu("Show installed optional aerial")
+            ready(scenario) { it.map!!.style!!.getLayer("aerial-gervais-original-aerial") != null }
+            menu("Use outdoor basemap")
+            ready(scenario) { it.map!!.style!!.getLayer("aerial-gervais-original-aerial") == null }
+            val points = (0 until targets.length()).map { targets.getJSONObject(it).let { p ->
+                LatLng(p.getDouble("latitude"), p.getDouble("longitude"))
+            } } + (0 until cases.length()).map { cases.getJSONObject(it).let { p ->
+                LatLng(p.getDouble("lat"), p.getDouble("lon"))
+            } }
+            for (point in listOf(LatLng(marion.getDouble("latitude"), marion.getDouble("longitude")),
+                LatLng(north.getDouble("lat"), north.getDouble("lon")))) {
+                scenario.onActivity {
+                    assertTrue(it.region!!.contains(point.latitude, point.longitude))
+                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, 15.0))
+                }
+                Thread.sleep(1000)
+            }
+            repeat(600) { index ->
+                val point = points[(index / 5) % points.size]
                 scenario.onActivity { activity ->
                     activity.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(
-                        LatLng(point.getDouble("lat"),point.getDouble("lon")),14.0+(index%3)))
+                        LatLng(point.latitude + (index % 3 - 1) * .0008, point.longitude),
+                        doubleArrayOf(10.0, 13.0, 15.0, 17.0)[index % 4]))
                 }
+                if (index % 12 == 0) navigationPss.put(memory())
                 Thread.sleep(100)
             }
-            Thread.sleep(3000)
+            Thread.sleep(4000)
+            report.put("settled", memory())
             assertNull(LocalTiles.lastError)
-            assertTrue(LocalTiles.cacheBytes()<=8*1024*1024)
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            ready(scenario)
+            scenario.recreate()
+            ready(scenario)
+            layers(Property.VISIBLE, Property.VISIBLE)
+            scenario.onActivity { assertEquals(6, it.region!!.publicLandPackages.size) }
+            verifyGps(scenario, points.last())
+            assertNull(LocalTiles.lastError)
+            assertTrue(LocalTiles.cacheBytes() <= 8 * 1024 * 1024)
+        }
+        input.resolve("exploration-report.json").writeText(report.put("result", "PASS")
+            .put("navigation_moves", 600).put("navigation_samples", navigationPss).toString())
+    }
+
+    private fun verifyGps(scenario: ActivityScenario<MainActivity>, point: LatLng) {
+        device.executeShellCommand("pm grant ${context.packageName} android.permission.ACCESS_FINE_LOCATION")
+        device.executeShellCommand("pm grant ${context.packageName} android.permission.ACCESS_COARSE_LOCATION")
+        device.executeShellCommand("appops set ${context.packageName} android:mock_location allow")
+        val manager = context.getSystemService(LocationManager::class.java)
+        val provider = LocationManager.GPS_PROVIDER
+        manager.addTestProvider(provider, false, true, false, false, true, true, true, 1, 1)
+        manager.setTestProviderEnabled(provider, true)
+        try {
+            onView(withText("GPS")).perform(click())
+            manager.setTestProviderLocation(provider, Location(provider).apply {
+                latitude = point.latitude
+                longitude = point.longitude
+                accuracy = 5f
+                time = System.currentTimeMillis()
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            })
+            Thread.sleep(2500)
+            scenario.onActivity {
+                val target = it.map!!.cameraPosition.target!!
+                assertEquals(point.latitude, target.latitude, .002)
+                assertEquals(point.longitude, target.longitude, .002)
+            }
+        } finally {
+            manager.removeTestProvider(provider)
         }
     }
 }

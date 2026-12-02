@@ -20,7 +20,11 @@ def build(fips, output, archives):
                 if m['county'] != fips or m['owner_count'] != 0:
                     raise ValueError(f'{archive}: unexpected county or owner attributes')
                 manifest['parcel_count'] += m['parcel_count']
+            if m['kind'] == 'public-land' and (m['county'] != '41000' or m['owner_count'] != 0):
+                raise ValueError(f'{archive}: expected an owner-free statewide layer')
             installed = sum(entry.file_size for entry in package.infolist())
+        if installed > LIMIT or archive.stat().st_size > 384 * 1024**2:
+            raise ValueError(f'{archive}: package exceeds the Android staging limit')
         path = f'maps/{m["id"]}.olepack'
         if path in files:
             raise ValueError(f'Duplicate package {m["id"]}')
@@ -29,15 +33,23 @@ def build(fips, output, archives):
                                      'bytes': archive.stat().st_size, 'installed_bytes': installed,
                                      'sha256': sha(archive)})
     kinds = [entry['kind'] for entry in manifest['packages']]
-    if kinds.count('vector') != 1 or kinds.count('parcels') != len(kinds) - 1 or not manifest['parcel_count']:
-        raise ValueError('Each bundle needs one outdoor basemap and at least one parcel package')
-    if sum(entry['installed_bytes'] for entry in manifest['packages']) > LIMIT:
+    if kinds.count('vector') != 1 or not manifest['parcel_count'] or set(kinds) - {'vector', 'parcels', 'public-land'}:
+        raise ValueError('Each bundle needs one basemap, county parcels and optional statewide public-land layers')
+    if len(kinds) > 32:
+        raise ValueError('Bundle exceeds Android package count limit')
+    if 'public-land' in kinds:
+        manifest['schema_version'] = 3
+    installed_limit = 2 * LIMIT if manifest['schema_version'] == 3 else LIMIT
+    if sum(entry['installed_bytes'] for entry in manifest['packages']) > installed_limit:
         raise ValueError('Bundle exceeds Android staging limit')
     with ZipFile(output, 'x', compression=ZIP_STORED) as bundle:
         bundle.writestr('bundle.json', json.dumps(manifest, indent=2))
         bundle.writestr('SHA256SUMS.txt', ''.join(f'{e["sha256"]}  {e["path"]}\n' for e in manifest['packages']))
         for path, archive in files.items():
             bundle.write(archive, path)
+    if output.stat().st_size > LIMIT:
+        output.unlink()
+        raise ValueError('Bundle exceeds the Android 512 MiB download limit')
 
 
 def main():

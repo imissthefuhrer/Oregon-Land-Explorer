@@ -3,11 +3,12 @@ import json
 import sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from shapely.geometry import Point, Polygon, shape
 
 ROOT = Path('output/install')
+FIXTURES = Path('output/fixtures')
 
 
 def features(package, box):
@@ -33,6 +34,34 @@ def nearest(package, lon, lat, radius):
     if interior.is_empty or not geom.contains(interior):
         raise ValueError(f'No interior test point for {package}')
     return props, interior
+
+
+def stage_update_fixtures():
+    FIXTURES.mkdir(exist_ok=True)
+    with ZipFile(ROOT / 'oregon-parks.olepack') as source:
+        manifest = json.loads(source.read('manifest.json'))
+        manifest['revision'] += 1
+        for name, corrupt in [('parks-update.olepack', False), ('parks-invalid.olepack', True)]:
+            copy = {**manifest, 'sha256': dict(manifest['sha256'])}
+            if corrupt:
+                copy['sha256']['parcels.sqlite'] = '0' * 64
+            with ZipFile(FIXTURES / name, 'w', compression=ZIP_DEFLATED) as dest:
+                dest.writestr('manifest.json', json.dumps(copy))
+                for entry in source.namelist():
+                    if entry != 'manifest.json':
+                        dest.writestr(entry, source.read(entry))
+
+
+def largest_clackamas():
+    with TemporaryDirectory() as tmp:
+        with ZipFile(ROOT / 'clackamas-parcels.olepack') as archive:
+            database = archive.extract('parcels.sqlite', tmp)
+        with sqlite3.connect(database) as db:
+            key, geometry = db.execute(
+                'SELECT parcel_key, geometry FROM parcels ORDER BY length(geometry) DESC LIMIT 1'
+            ).fetchone()
+    point = shape(json.loads(geometry)).representative_point()
+    return {'key': key, 'lat': point.y, 'lon': point.x, 'bytes': len(geometry.encode())}
 
 
 def main():
@@ -71,6 +100,8 @@ def main():
     if not cases[-1].get('absent'):
         raise ValueError('No USFS polygon hole found for inholding coverage test')
     (ROOT / 'acceptance-points.json').write_text(json.dumps(cases, indent=2))
+    stage_update_fixtures()
+    (FIXTURES / 'largest-clackamas.json').write_text(json.dumps(largest_clackamas()))
 
 
 if __name__ == '__main__':

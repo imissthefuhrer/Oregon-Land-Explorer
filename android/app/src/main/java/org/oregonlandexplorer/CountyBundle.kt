@@ -14,7 +14,7 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
     override fun close() { stage.deleteRecursively() }
     fun validateInstalled(registry: JSONObject,root: File) {
         val descriptions=manifest.getJSONArray("packages")
-        if (manifest.getInt("schema_version") == 2) {
+        if (manifest.getInt("schema_version") >= 2) {
             var parcels = 0
             val county = manifest.getString("county")
             for(i in 0 until descriptions.length()) {
@@ -27,6 +27,7 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
                     require(pack.manifest.getString("county") == county && pack.manifest.getInt("owner_count") == 0)
                     parcels += pack.manifest.getInt("parcel_count")
                 }
+                if (pack.kind == "public-land") require(pack.manifest.getInt("owner_count") == 0)
             }
             require(parcels == manifest.getInt("parcel_count")) { "Bundle parcel count mismatch" }
             return
@@ -42,6 +43,7 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
     }
     companion object {
         private const val LIMIT=512L*1024*1024
+        private const val EXPANSION_INSTALLED_LIMIT = 2 * LIMIT
         fun open(context: Context,file: File,progress: (String)->Unit): CountyBundle {
             val stage=File(context.cacheDir,"county-bundle-${UUID.randomUUID()}").apply { mkdirs() }
             try {
@@ -63,25 +65,29 @@ class CountyBundle private constructor(private val stage: File,val manifest: JSO
                             val expectedIds=(0 until catalog.length()).map { catalog.getJSONObject(it).getString("id") }.toSet()+setOf("marion-outdoors","marion-private-owners")
                             require((0 until descriptions.length()).map { descriptions.getJSONObject(it).getString("id") }.toSet()==expectedIds)
                         }
-                        2 -> {
+                        2, 3 -> {
                             val fips = m.getString("county")
                             require(OregonCounty.name(fips) != null && m.getString("id")=="county-$fips")
                             require(m.getInt("parcel_count") > 0 && m.getInt("owner_count") == 0)
                             require(extras.length() == 0 && descriptions.length() in 2..32)
                             val kinds = (0 until descriptions.length()).map { descriptions.getJSONObject(it).getString("kind") }
-                            require(kinds.count { it == "vector" } == 1 && kinds.count { it == "parcels" } == kinds.size-1)
+                            val parcels = kinds.count { it == "parcels" }
+                            val layers = kinds.count { it == "public-land" }
+                            require(kinds.count { it == "vector" } == 1 && parcels > 0 && parcels + layers + 1 == kinds.size)
+                            require(if (schema == 2) layers == 0 else layers > 0)
                         }
                         else -> error("Unsupported county bundle format")
                     }
                     val files=linkedMapOf<String,Pair<JSONObject,Boolean>>()
                     var installed=0L
+                    val installedLimit = if (schema == 3) EXPANSION_INSTALLED_LIMIT else LIMIT
                     for(i in 0 until descriptions.length()) {
                         val d=descriptions.getJSONObject(i);val path=d.getString("path")
                         val id=d.getString("id")
                         require(id.matches(Regex("[a-z][a-z0-9-]{0,63}")) && path=="maps/$id.olepack")
                         require(files.put(path,d to true)==null)
                         val bytes = d.getLong("installed_bytes")
-                        require(bytes in 1..LIMIT && bytes <= LIMIT-installed)
+                        require(bytes in 1..LIMIT && bytes <= installedLimit-installed)
                         installed += bytes
                     }
                     for(i in 0 until extras.length()) {

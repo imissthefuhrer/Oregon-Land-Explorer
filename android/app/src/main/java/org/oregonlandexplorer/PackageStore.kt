@@ -38,23 +38,32 @@ class PackageStore(private val context: Context) {
         }
     }
     fun importPackage(input: InputStream, bundled: Boolean = false): MapPackage = synchronized(LOCK) { importVersion(input,bundled) }
-    private fun importVersion(input: InputStream,bundled: Boolean=false, working: JSONObject?=null): MapPackage {
+    private fun importVersion(
+        input: InputStream, bundled: Boolean = false, working: JSONObject? = null,
+        maximumBytes: Long = MAX_TOTAL
+    ): MapPackage {
         val stage=File(root,".staging-${UUID.randomUUID()}").apply { mkdir() }
         try {
             val seen=HashSet<String>(); var total=0L
             ZipInputStream(input).use { zip ->
+                val buffer = ByteArray(65536)
                 while(true) {
                     val entry=zip.nextEntry ?: break
                     val name=entry.name
                     require(seen.size<8 && name in ALLOWED && seen.add(name) && !entry.isDirectory) { "Unexpected or duplicate package entry: $name" }
                     var size=0L
                     File(stage,name).outputStream().use { out ->
-                        val bytes=ByteArray(65536)
+                        val memberLimit = limit(name)
                         while(true) {
-                            val n=zip.read(bytes); if(n<0) break
+                            val n=zip.read(buffer); if(n<0) break
                             size+=n;total+=n
-                            require(total<=MAX_TOTAL && size<=limit(name)) { "Package exceeds safe size limit" }
-                            out.write(bytes,0,n)
+                            require(size <= memberLimit) {
+                                "$name exceeds its allowed uncompressed size of $memberLimit bytes"
+                            }
+                            require(total <= maximumBytes && total <= MAX_TOTAL) {
+                                "Package exceeds its allowed uncompressed total while reading $name"
+                            }
+                            out.write(buffer,0,n)
                         }
                         out.fd.sync()
                     }
@@ -130,9 +139,15 @@ class PackageStore(private val context: Context) {
                     val working=JSONObject(registry().toString())
                     val before=root.listFiles()?.map { it.name }?.toSet() ?: emptySet()
                     try {
+                        val descriptions = bundle.manifest.getJSONArray("packages")
                         for((i,file) in bundle.packages.withIndex()) {
                             progress("Installing ${i+1}/${bundle.packages.size}: ${file.name.removeSuffix(".olepack")}")
-                            file.inputStream().use { importVersion(it,false,working) }
+                            try {
+                                val installedBytes = descriptions.getJSONObject(i).getLong("installed_bytes")
+                                file.inputStream().use { importVersion(it, false, working, installedBytes) }
+                            } catch (error: IllegalArgumentException) {
+                                throw IllegalArgumentException("${file.name}: ${error.message}", error)
+                            }
                         }
                         bundle.validateInstalled(working,root)
                         commit(working)
@@ -250,7 +265,14 @@ class PackageStore(private val context: Context) {
         private val LOCK=Any()
         private const val MAX_TOTAL=512L*1024*1024
         private val ALLOWED=setOf("manifest.json","basemap.pmtiles","aerial.pmtiles","parcels.geojson","parcels.pmtiles","parcels.sqlite","parcel-validation.json","source-record-hashes.json","source-metadata.json","owners.sqlite","owner-validation.json")
-        private fun limit(name: String)=when(name) { "manifest.json","owner-validation.json" -> 128L*1024; "parcel-validation.json" -> 128L*1024; "parcels.geojson" -> 64L*1024*1024; "source-record-hashes.json","source-metadata.json" -> 16L*1024*1024; else -> 384L*1024*1024 }
+        private fun limit(name: String) = when(name) {
+            "manifest.json", "owner-validation.json", "parcel-validation.json" -> 128L * 1024
+            "parcels.geojson" -> 64L * 1024 * 1024
+            // ODF stores repaired source geometry in this audit. We only stream and hash it.
+            "source-record-hashes.json" -> 32L * 1024 * 1024
+            "source-metadata.json" -> 16L * 1024 * 1024
+            else -> 384L * 1024 * 1024
+        }
         fun sha(file: File): String {
             val digest=MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input -> val buffer=ByteArray(65536);while(true) { val n=input.read(buffer);if(n<0) break;digest.update(buffer,0,n) } }
