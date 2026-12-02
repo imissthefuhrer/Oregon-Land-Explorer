@@ -117,12 +117,15 @@ object ParcelDatabase {
         }
     }
 
-    /** Return only indexed rows intersecting the tap bounding box. */
-    fun hits(pack: MapPackage, lat: Double, lon: Double): List<Feature> = open(pack.parcelFile).use { db ->
+    fun hits(pack: MapPackage, lat: Double, lon: Double): List<Feature> = buildList {
+        visitHits(pack, lat, lon) { key, properties, geometry -> add(feature(key, properties, geometry)) }
+    }
+
+    /** Visit exact hits one at a time so agency evidence can retain attributes without geometry. */
+    fun visitHits(pack: MapPackage, lat: Double, lon: Double, hit: (String, String, String) -> Unit) = open(pack.parcelFile).use { db ->
         val args = arrayOf(cell(lon).toString(), cell(lat).toString(), lon.toString(),
             lon.toString(), lat.toString(), lat.toString())
         db.rawQuery("SELECT $COLUMNS" + SPATIAL + " LIMIT 257", args).use { rows ->
-            val features = mutableListOf<Feature>()
             var candidates = 0
             var bytes = 0
             while(rows.moveToNext()) {
@@ -130,10 +133,16 @@ object ParcelDatabase {
                 bytes += geometry.length
                 require(++candidates <= 256 && bytes <= MAX_GEOMETRY) { "Public-land detail exceeds the lookup budget" }
                 if(containsGeometry(JSONObject(geometry),lat,lon)) {
-                    features.add(feature(rows.getString(0),rows.getString(1),geometry))
+                    hit(rows.getString(0), rows.getString(1), geometry)
                 }
             }
-            features
+        }
+    }
+
+    fun geometry(pack: MapPackage, key: String): org.maplibre.geojson.Geometry = open(pack.parcelFile).use { db ->
+        db.rawQuery("SELECT $COLUMNS FROM parcels p WHERE p.parcel_key=?", arrayOf(key)).use { row ->
+            check(row.moveToFirst()) { "Selected boundary is no longer installed" }
+            feature(key, "{}", readGeometry(db, row)).geometry()!!
         }
     }
 
