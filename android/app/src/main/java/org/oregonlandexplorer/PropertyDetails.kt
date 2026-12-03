@@ -34,19 +34,22 @@ private fun ownerIdentity(name: String): String = when (val n = normalized(name)
     "oprd", "parks and recreation dept", "oregon parks and rec" -> "oregon parks and recreation department"
     "odsl", "dept of state lands" -> "oregon department of state lands"
     "dept of forestry" -> "oregon department of forestry"
+    "oregon board of forestry" -> "oregon department of forestry"
+    "oregon state of" -> "state of oregon"
     "dept of transportation" -> "oregon department of transportation"
     "dept of fish and wildlife" -> "oregon department of fish and wildlife"
     "usa", "united states of america" -> "united states"
     else -> n
 }
 
-private val privateEntity = Regex(""" (llc|llp|inc|incorporated|corp|corporation|ltd)$""")
+private val privateEntity = Regex(""" (llc|llp|inc|incorporated|corp|corporation|ltd|trust)$""")
 private val governmentName = Regex(
     """^(city of |town of |county of |(?:us|usdi) (?:bureau|department|army|coast guard|fish and wildlife service|general services administration|national park service)\b|oregon (?:state )?(?:department|board)\b)|\b(?:school|sanitary|conservation) dist(?:rict)?\b"""
 )
 private val publicOwners = setOf(
     "metro", "state of oregon", "united states", "usda forest service", "bureau of land management",
     "oregon parks and recreation department", "oregon state land board", "state land board",
+    "oregon department of forestry",
     "oregon state university", "university of oregon", "portland state university",
     "bonneville power administration", "federal aviation administration", "port of portland"
 )
@@ -102,6 +105,11 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
         else -> null
     }
 
+    val recreation = RecreationEvidence.park(site, classification, source)
+        ?: RecreationEvidence.stateForest.takeIf {
+            odfFee && agency == "ODF" && feeHolder?.let(::ownerIdentity) == "oregon department of forestry"
+        }
+
     val label = listOfNotNull(site ?: owner?.name ?: agency, role).joinToString(" · ")
     val technical: String get() = listOfNotNull(
         dataset, role, agency, site, classification, feeHolder?.let { "Fee title holder: $it" },
@@ -112,10 +120,15 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
     ).joinToString("\n")
 }
 
-internal class PropertyDetails(parcel: Feature?, val land: List<PublicLandHit>, selectedLand: PublicLandHit? = null) {
-    val assessorOwner = parcel?.field("OWNERNAME")?.takeUnless {
+internal class PropertyDetails(
+    parcel: Feature?, val land: List<PublicLandHit>, selectedLand: PublicLandHit? = null,
+    val nearbyRecreation: RecreationNotice? = null
+) {
+    private fun usableName(name: String?) = name?.takeUnless {
         normalized(it) in setOf("", "not available", "unknown", "withheld", "null", "na", "none")
     }
+    val assessorOwner = usableName(parcel?.field("OWNERNAME"))
+    val historicalOwner = usableName(parcel?.field("REPORTED_OWNERNAME"))
     val parcelOwnership = when (parcel?.field("ownership_class")?.lowercase(Locale.ROOT)) {
         "public" -> Ownership.PUBLIC
         "private" -> Ownership.PRIVATE
@@ -131,12 +144,25 @@ internal class PropertyDetails(parcel: Feature?, val land: List<PublicLandHit>, 
             (parcelOwnership != Ownership.UNKNOWN && it.kind != Ownership.UNKNOWN && parcelOwnership != it.kind)
     }
 
+    val recreation = pointRecords.mapNotNull { it.recreation }.distinct()
+    val management = pointRecords.mapNotNull { it.management }.distinct()
+    val access = when {
+        recreation.isNotEmpty() -> recreation.map { it.access }.distinct().joinToString("\n")
+        !discrepancy && (parcelOwnership == Ownership.PRIVATE || pointOwnership == Ownership.PRIVATE) ->
+            "Permission required unless a public route or easement applies."
+        else -> "Access information unavailable"
+    }
     val headline = when {
         discrepancy -> "Ownership records differ"
         parcelOwnership == Ownership.PUBLIC -> "Public ownership reported"
         parcelOwnership == Ownership.PRIVATE -> "Private ownership reported"
         pointOwnership == Ownership.PUBLIC -> "Publicly owned land reported"
         pointOwnership == Ownership.PRIVATE -> "Privately owned land reported"
+        assessorOwner != null || namedPointOwners.isNotEmpty() -> "Owner reported"
+        historicalOwner != null -> "Last reported owner"
+        recreation.isNotEmpty() -> "Public recreation area"
+        management.isNotEmpty() -> "Government-managed land reported"
+        nearbyRecreation != null && parcel == null && land.isEmpty() -> "Nearby public recreation"
         else -> "Ownership unknown"
     }
     val color = when {
@@ -146,9 +172,10 @@ internal class PropertyDetails(parcel: Feature?, val land: List<PublicLandHit>, 
         else -> UNKNOWN_COLOR
     }
     val county = parcel?.field("parcel_key")?.substringBefore(':')?.let(OregonCounty::name)
-    val acres = parcel?.field("ACRES")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+    private val sourceAcres = parcel?.assessorAcres()
+    val acres = sourceAcres ?: parcel?.field("calculated_acres")?.toDoubleOrNull()
+    val acreageCalculated = acres != null && sourceAcres == null
     val sites = pointRecords.mapNotNull { it.site }.distinct()
-    val management = pointRecords.mapNotNull { it.management }.distinct()
     val ownedOrManaged = pointRecords.filter { it.role == "Owned or managed" }.mapNotNull { it.agency }.distinct()
     val administrative = pointRecords.filter { it.role == "Administrative boundary" }.map { it.label }.distinct()
     val hasParcel = parcel != null
@@ -160,5 +187,6 @@ internal class PropertyDetails(parcel: Feature?, val land: List<PublicLandHit>, 
         "Region" to "source_package", "Parcel publisher" to "parcel_source",
         "Geometry note" to "geometry_repair_note"
     ).mapNotNull { (label, key) -> parcel?.field(key)?.let { "$label: $it" } } +
-        pointRecords.map { it.technical }.distinct()).joinToString("\n\n")
+        pointRecords.map { it.technical }.distinct() +
+        (recreation + listOfNotNull(nearbyRecreation)).map { "${it.name}\n${it.source}" }).joinToString("\n\n")
 }

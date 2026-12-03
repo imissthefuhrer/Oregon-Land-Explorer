@@ -117,7 +117,7 @@ object ParcelDatabase {
     fun candidates(pack: MapPackage, lat: Double, lon: Double): List<String> = open(pack.parcelFile).use { db ->
         db.rawQuery("SELECT p.parcel_key"+SPATIAL+" LIMIT 257",arrayOf(cell(lon).toString(),cell(lat).toString(),lon.toString(),lon.toString(),lat.toString(),lat.toString())).use { c ->
             val keys=mutableListOf<String>();while(c.moveToNext()) keys.add(c.getString(0))
-            require(keys.size<=256) { "Too many overlapping parcel candidates; zoom in or inspect source data" };keys
+            require(keys.size<=256) { "Too many overlapping parcel candidates at this point" };keys
         }
     }
 

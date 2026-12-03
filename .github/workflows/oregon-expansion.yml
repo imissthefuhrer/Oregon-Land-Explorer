@@ -2,7 +2,7 @@ name: Oregon county and public-land acceptance
 
 on:
   push:
-    branches: [feat/parcel-field-usability, feat/north-coast]
+    branches: [feat/parcel-field-usability, feat/north-coast, feat/field-v0.9.1]
     paths:
       - '.github/workflows/oregon-expansion.yml'
       - 'android/**'

@@ -198,22 +198,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val installed = region ?: return false
         if(!ready) return false
         val inspectLand = publicLandVisible && installed.publicLandPackages.any { it.contains(point.latitude,point.longitude) }
-        if(!parcelVisible && !inspectLand) return false
+        val recreation = RecreationEvidence.nearby(point)
+        if(!parcelVisible && !inspectLand && recreation == null) return false
         clearSelection()
-        if(!inspectLand && !installed.containsParcel(point.latitude,point.longitude)) {
-            sheet("Property coverage unavailable","Property records are not downloaded here. This does not mean the land has no owner.")
-            return true
-        }
-        val inspectParcels = parcelVisible && (map?.cameraPosition?.zoom ?: 0.0)>=14.0
-        if(!inspectParcels && !inspectLand) {
-            sheet("Zoom in to inspect properties","Overview boundaries are simplified. Zoom closer to select an approximate assessor boundary; this map is not a survey.")
-            return true
-        }
+        val inspectParcels = parcelVisible
         val generation=++parcelGeneration
         val started=android.os.SystemClock.elapsedRealtime()
         parcelWork.execute {
             try {
                 val features = if(inspectParcels) installed.select(point.latitude,point.longitude) else emptyList()
+                for (feature in features) if (feature.assessorAcres() == null) {
+                    calculatedAcres(feature.geometry())?.let { feature.addNumberProperty("calculated_acres", it) }
+                }
                 // Shading is a display preference. Enabled evidence still informs a parcel lookup.
                 val land = if(inspectLand || features.isNotEmpty()) installed.publicLandAt(point.latitude,point.longitude) else emptyList()
                 val firstLandGeometry = if (features.isEmpty()) land.firstOrNull()?.let {
@@ -224,11 +220,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     lastSelectionMs=android.os.SystemClock.elapsedRealtime()-started
                     when {
                         firstLandGeometry != null -> showSelection(point, firstLandGeometry, land = land, selectedLand = land.first())
-                        !inspectParcels -> sheet("Zoom in to inspect properties", "Zoom to level 14 for parcel selection. Public access is unverified.")
-                        features.isEmpty() -> sheet("Property coverage unavailable","No downloaded property record covers this point. Ownership and public access remain unknown.")
+                        features.isEmpty() && recreation != null -> showSelection(point, null, land = land)
+                        features.isEmpty() -> Toast.makeText(this, "No downloaded land record at this point", Toast.LENGTH_SHORT).show()
                         features.size>1 -> AlertDialog.Builder(this).setTitle("Overlapping parcels")
                             .setItems(features.map { feature ->
-                                listOfNotNull(feature.field("OWNERNAME") ?: feature.field("TAXLOT"),
+                                listOfNotNull(feature.field("OWNERNAME") ?: feature.field("REPORTED_OWNERNAME") ?: feature.field("TAXLOT"),
                                     feature.field("source_package")).joinToString(" · ")
                             }.toTypedArray()) { _, index ->
                                 if (generation == parcelGeneration) {
@@ -289,11 +285,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private fun showSelection(
-        point: LatLng, geometry: org.maplibre.geojson.Geometry, parcel: Feature? = null,
+        point: LatLng, geometry: org.maplibre.geojson.Geometry?, parcel: Feature? = null,
         land: List<PublicLandHit>, selectedLand: PublicLandHit? = null
     ) {
         val currentMap = map ?: return
-        currentMap.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(Feature.fromGeometry(geometry))
+        currentMap.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(
+            geometry?.let { Feature.fromGeometry(it) } ?: EMPTY_SELECTION
+        )
         val otherBoundaries = land.filter { it !== selectedLand }
         val choose: (() -> Unit)? = if (publicLandVisible && otherBoundaries.isNotEmpty()) ({
             if (otherBoundaries.size == 1) {
@@ -305,7 +303,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }.show()
             }
         }) else null
-        propertySheet.show(PropertyDetails(parcel, land, selectedLand), choose)
+        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point)), choose)
         selectionBack.isEnabled = true
 
         // Keep a tap near the bottom of the screen above the expanded sheet.
@@ -546,7 +544,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             target == null || !installed.contains(target.latitude,target.longitude) -> "Area not downloaded · tap Region"
             !fullyInside -> "Local $regionLabel · view extends beyond download"
             else -> "Local $regionLabel · ready"
-        } + detail + aerial + (if((map?.cameraPosition?.zoom ?: 0.0)<14) " · overview boundaries; zoom in to inspect" else "") + parcelLoadNote + (LocalTiles.lastError?.let { " · tile read failed: $it" } ?: "")
+        } + detail + aerial + parcelLoadNote + (LocalTiles.lastError?.let { " · tile read failed: $it" } ?: "")
     }
     private fun requestGps() {
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {

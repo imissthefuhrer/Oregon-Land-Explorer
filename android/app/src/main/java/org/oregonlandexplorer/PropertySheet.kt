@@ -70,7 +70,11 @@ internal class PropertySheet(
     fun show(details: PropertyDetails, chooseBoundary: (() -> Unit)?) {
         header.removeAllViews()
         content.removeAllViews()
-        val title = if (details.hasParcel) "Property details" else "Public-land records"
+        val title = when {
+            details.hasParcel -> "Property details"
+            details.land.isNotEmpty() -> "Public-land records"
+            else -> "Recreation information"
+        }
         val headerRow = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), dp(4), dp(4), dp(4))
@@ -110,6 +114,7 @@ internal class PropertySheet(
         scrolling.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
 
         details.assessorOwner?.let { row("Assessor owner", it) }
+        details.historicalOwner?.let { row("Last reported owner", "$it (historical record)") }
         if (details.pointOwners.isNotEmpty()) {
             row("Reported landowner", details.pointOwners.joinToString("\n") {
                 if (it.name.equals("private", ignoreCase = true)) "Private owner (name unavailable)" else it.name
@@ -120,9 +125,19 @@ internal class PropertySheet(
         } else if (details.hasParcel && details.pointOwners.isNotEmpty()) {
             note("Agency ownership reported at the tapped point.")
         }
-        row("Public access", "Not verified", android.R.drawable.ic_menu_directions)
+        details.recreation.takeIf { it.isNotEmpty() }?.let {
+            row("Public recreation area", it.joinToString("\n") { notice -> notice.name })
+        }
+        details.nearbyRecreation?.let {
+            row("Nearby recreation", it.name)
+            note(it.access)
+        }
+        row("Public access", details.access, android.R.drawable.ic_menu_directions)
         if (details.hasParcel) {
-            row("Parcel area", details.acres?.let { String.format(java.util.Locale.getDefault(), "%,.2f acres", it) } ?: "Unavailable")
+            val area = details.acres?.let {
+                if (it < .005) "<0.01 acres" else String.format(java.util.Locale.getDefault(), "%,.2f acres", it)
+            }
+            row("Parcel area", if (area != null && details.acreageCalculated) "$area (calculated)" else area ?: "Unavailable")
         }
         details.county?.let { row("County", it) }
         details.sites.takeIf { it.isNotEmpty() }?.let { row("Property or park", it.joinToString("\n")) }
