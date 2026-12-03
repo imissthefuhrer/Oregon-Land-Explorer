@@ -42,7 +42,7 @@ private fun ownerIdentity(name: String): String = when (val n = normalized(name)
     else -> n
 }
 
-private val privateEntity = Regex(""" (llc|llp|inc|incorporated|corp|corporation|ltd|trust)$""")
+private val privateEntity = Regex(""" (llc|llp|inc|incorporated|corp|corporation|ltd)$""")
 private val governmentName = Regex(
     """^(city of |town of |county of |(?:us|usdi) (?:bureau|department|army|coast guard|fish and wildlife service|general services administration|national park service)\b|oregon (?:state )?(?:department|board)\b)|\b(?:school|sanitary|conservation) dist(?:rict)?\b"""
 )
@@ -155,7 +155,7 @@ internal class PropertyDetails(
     val headline = when {
         discrepancy -> "Ownership records differ"
         parcelOwnership == Ownership.PUBLIC -> "Public ownership reported"
-        parcelOwnership == Ownership.PRIVATE -> "Private ownership reported"
+        parcelOwnership == Ownership.PRIVATE -> "Private property reported"
         pointOwnership == Ownership.PUBLIC -> "Publicly owned land reported"
         pointOwnership == Ownership.PRIVATE -> "Privately owned land reported"
         assessorOwner != null || namedPointOwners.isNotEmpty() -> "Owner reported"

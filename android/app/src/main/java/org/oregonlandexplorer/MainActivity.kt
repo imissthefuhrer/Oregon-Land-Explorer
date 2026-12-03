@@ -289,9 +289,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         land: List<PublicLandHit>, selectedLand: PublicLandHit? = null
     ) {
         val currentMap = map ?: return
-        currentMap.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(
-            geometry?.let { Feature.fromGeometry(it) } ?: EMPTY_SELECTION
-        )
+        currentMap.style?.getSourceAs<GeoJsonSource>("selection")?.let { selection ->
+            if (geometry == null) selection.setGeoJson(EMPTY_SELECTION)
+            else selection.setGeoJson(Feature.fromGeometry(geometry))
+        }
         val otherBoundaries = land.filter { it !== selectedLand }
         val choose: (() -> Unit)? = if (publicLandVisible && otherBoundaries.isNotEmpty()) ({
             if (otherBoundaries.size == 1) {

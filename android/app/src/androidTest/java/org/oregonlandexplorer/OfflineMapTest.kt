@@ -113,7 +113,7 @@ class OfflineMapTest {
             Thread.sleep(1000)
             onView(withText("Property details")).check(matches(isDisplayed()))
             onView(withText("Assessor owner: $expectedOwner")).check(matches(isDisplayed()))
-            onView(withText("Public access: Not verified")).check(matches(isDisplayed()))
+            onView(withText("Public access: Access information unavailable")).check(matches(isDisplayed()))
             onView(withText(containsString("Tax lot: $expectedTaxlot"))).check(matches(withEffectiveVisibility(Visibility.GONE)))
             device.executeShellCommand("screencap -p /sdcard/Download/ole-evidence/offline-parcel.png")
             device.pressBack()

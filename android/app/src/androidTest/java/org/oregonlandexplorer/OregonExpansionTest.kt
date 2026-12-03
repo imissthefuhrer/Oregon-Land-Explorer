@@ -268,7 +268,7 @@ class OregonExpansionTest {
             assertTrue("Public-land details did not open with parcel outlines hidden",
                 device.wait(Until.hasObject(By.text("Public-land records")), 15000))
             assertTrue(device.hasObject(By.textContains("Oregon Parks and Recreation Department")))
-            assertTrue(device.hasObject(By.text("Public access: Not verified")))
+            assertTrue(device.hasObject(By.textContains("Public recreation in designated visitor areas")))
             device.pressBack()
             report.put("park_popup_with_parcels_hidden", true)
             menu("Hide public-land shading")
@@ -421,7 +421,7 @@ class OregonExpansionTest {
             select(metro, "Publicly owned land reported")
             waitForText("Reported landowner: Metro")
             waitForText("Management: Local government")
-            waitForText("Public access: Not verified")
+            waitForText("Public access: Access information unavailable")
             waitForText("Parcel area: 72.97 acres")
             assertFalse(device.hasObject(By.textContains("Tax lot:")))
             capture("metro")
