@@ -33,6 +33,7 @@
       "county_name": "Tillamook",
       "url": "https://services3.arcgis.com/JnnlTIrcZLzs7d68/arcgis/rest/services/Taxlots/FeatureServer/0",
       "publisher": "Tillamook County GIS",
+      "tile_extent": 32768,
       "terms": "https://www.tillamookcounty.gov/970/Geographical-Information-Systems-GIS",
       "fields": {"TAXLOT": "MapTaxlot", "TAXACCT": "PRIMACCNUM", "ACRES": "TaxlotAcre"},
       "reported_owner_source": {

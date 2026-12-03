@@ -117,6 +117,7 @@ def build_tiles(path, data, manifest):
     county = manifest.get('county', COUNTY)
     overview = manifest.get('kind') == 'public-land'
     low, high = manifest.get('minzoom', LOW), manifest.get('maxzoom', HIGH)
+    extent = manifest.get('tile_extent', EXTENT)
     geometries = [projected_polygon(shape(f['geometry'])) for f in data['features']]
     outlines = {index: transform(mercator, shape(f['render_outline']))
                 for index, f in enumerate(data['features']) if 'render_outline' in f}
@@ -153,7 +154,7 @@ def build_tiles(path, data, manifest):
                 # Explicit render-grid quantization maintains valid rings. Subpixel
                 # components can collapse; exact geometry/holes remain in SQLite.
                 # Every source identity must still survive at HIGH (validated below).
-                grid = width / EXTENT
+                grid = width / extent
                 if overview:
                     # Node near-coincident edges on the rendering grid during clipping.
                     polygon = intersection(g, clip, grid_size=grid)
@@ -177,7 +178,7 @@ def build_tiles(path, data, manifest):
                 continue
             blob = mapbox_vector_tile.encode([{'name': 'parcels', 'features': fills},
                                               {'name': 'boundaries', 'features': lines}],
-                                             default_options={'quantize_bounds': tb, 'extents': EXTENT})
+                                             default_options={'quantize_bounds': tb, 'extents': extent})
             writer.write_tile(zxy_to_tileid(z, x, y), gzip.compress(blob, mtime=0))
             count += 1
         w, s, e, n = bounds
@@ -197,6 +198,7 @@ def validate_optimized(root, manifest):
     """Decode every tile; reconcile exact rows, audit associations and maxzoom IDs."""
     expected_county = manifest.get('county', COUNTY)
     high = manifest.get('maxzoom', HIGH)
+    extent = manifest.get('tile_extent', EXTENT)
     overview = manifest.get('kind') == 'public-land'
     with sqlite3.connect(f'file:{root / "parcels.sqlite"}?mode=ro', uri=True) as db:
         assert db.execute('PRAGMA application_id').fetchone()[0] == APPLICATION_ID
@@ -255,7 +257,7 @@ def validate_optimized(root, manifest):
                         if overview:
                             continue
                         w,s,e,n = tile_bounds(z,x,y)
-                        unit = (e-w)/EXTENT
+                        unit = (e-w)/extent
                         pieces[key].append(transform(lambda a,b,z=None: (w+a*unit,s+b*unit), g))
             count += 1
     if overview:
@@ -268,7 +270,7 @@ def validate_optimized(root, manifest):
     # Compare each eroded interior against the other's dilation instead. This
     # explicitly tolerates subpixel topology but rejects missing/invented areas
     # wider than two grid units, including separate parts and holes.
-    tolerance = 2*HALF_WORLD/(2**high*EXTENT)  # one grid unit in projected meters
+    tolerance = 2*HALF_WORLD/(2**high*extent)  # one grid unit in projected meters
     subpixel_changes = 0; max_subpixel_area = 0.0
     for key, geometry in exact.items():
         rendered = unary_union(pieces[key])
