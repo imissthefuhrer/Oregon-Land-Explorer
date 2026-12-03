@@ -6,14 +6,17 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import sqlite3
+from zipfile import ZipFile
 
 from shapely import get_parts
+from shapely.affinity import translate
 from shapely.geometry import box, mapping, shape
 from shapely.prepared import prep
 from shapely.ops import unary_union
 
 from .county import digest, repair, request, write
-from .packages import finish
+from .packages import finish, sha
 from .parcels import fingerprint
 from .parcel_tiles import CELL_SCALE, build_database, build_tiles, compact, validate_optimized
 
@@ -185,8 +188,17 @@ def match_reported_owners(data, owner_data, owner_report):
         if not name:
             continue
         a, b = shape(feature['geometry']), shape(existing['geometry'])
-        if not (a.equals_exact(b, tolerance=1e-7, normalize=True) or a.equals(b)):
+        # The two published Tillamook services differ by about 1.7 m in WGS84.
+        # Align only for comparison and reject changed shapes, including holes.
+        dx, dy = a.centroid.x - b.centroid.x, a.centroid.y - b.centroid.y
+        if math.hypot(dx, dy) > 2e-5:
             continue
+        aligned = translate(b, dx, dy)
+        if not a.equals_exact(aligned, tolerance=2e-7, normalize=True):
+            if a.boundary.hausdorff_distance(aligned.boundary) > 2e-7:
+                continue
+            if a.symmetric_difference(aligned).area > 0.01 * min(a.area, aligned.area):
+                continue
         fields = feature['properties']
         fields['REPORTED_OWNERNAME'] = name
         fields['owner_source'] = owner_report['source']
@@ -196,6 +208,54 @@ def match_reported_owners(data, owner_data, owner_report):
         )
         matches += 1
     return matches
+
+
+def report_owner_snapshot(config, boundary, data, report):
+    snapshot = config['reported_owner_source']
+    names, _, metadata = extract({
+        **config, **snapshot, 'fields': {**config['fields'], 'OWNERNAME': snapshot['owner_field']},
+    }, boundary)
+    matches = match_reported_owners(data, names, metadata)
+    report.update(historical_owner_matches=matches, historical_owner_source=metadata)
+    print(f"{config['id']}: {matches} historical owner matches", flush=True)
+
+
+def add_reported_owners(config, boundary, package, output, revision):
+    """Update attributes only. Retain the validated county geometry, index and tiles."""
+    root = output / config['id']
+    root.mkdir(parents=True)
+    with ZipFile(package) as archive:
+        manifest = json.loads(archive.read('manifest.json'))
+        expected = {'parcels.sqlite', 'parcels.pmtiles', 'source-metadata.json',
+                    'source-record-hashes.json', 'parcel-validation.json'}
+        if (manifest['id'] != config['id'] or manifest['county'] != config['county']
+                or manifest['parcel_source'] != config['url'] or manifest['schema_version'] != 3
+                or revision <= manifest['revision'] or set(manifest['sha256']) != expected
+                or set(archive.namelist()) != expected | {'manifest.json'}):
+            raise ValueError('Owner enrichment requires a verified earlier package for this county and source')
+        for member in sorted(expected):
+            payload = Path(archive.extract(member, root))
+            if sha(payload) != manifest['sha256'][member]:
+                raise ValueError(f'Original package digest mismatch: {member}')
+    metadata_path = root / 'source-metadata.json'
+    report = json.loads(metadata_path.read_text())
+    validation = json.loads((root / 'parcel-validation.json').read_text())
+    with sqlite3.connect(root / 'parcels.sqlite') as db:
+        features = [{'properties': json.loads(props), 'geometry': json.loads(geometry)}
+                    for props, geometry in db.execute('SELECT properties,geometry FROM parcels')]
+        for feature in features:
+            for field in ('REPORTED_OWNERNAME', 'owner_source', 'owner_data_status'):
+                feature['properties'].pop(field, None)
+        report_owner_snapshot(config, boundary, {'features': features}, report)
+        if report['historical_owner_matches'] == 0:
+            raise ValueError('Historical snapshot did not link to any current tax lots')
+        db.executemany('UPDATE parcels SET properties=? WHERE id=?',
+                       ((compact(row['properties']), row['properties']['OBJECTID']) for row in features))
+        assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+        assert len(features) == manifest['parcel_count']
+    write(metadata_path, report)
+    finish(root, {**manifest, 'revision': revision}, 'parcels', schema_version=3)
+    write(output / (config['id'] + '-coverage.json'), {**report, **validation})
 
 
 def boundaries(config):
@@ -259,13 +319,7 @@ def indexed_public_polygons(data, audit):
 def build(config, output, boundary, revision):
     data, audit, report = extract(config, boundary)
     if 'reported_owner_source' in config:
-        snapshot = config['reported_owner_source']
-        name_data, _, name_report = extract({
-            **config, **snapshot, 'fields': {**config['fields'], 'OWNERNAME': snapshot['owner_field']},
-        }, boundary)
-        report['historical_owner_matches'] = match_reported_owners(data, name_data, name_report)
-        report['historical_owner_source'] = name_report
-        print(f"{config['id']}: {report['historical_owner_matches']} historical owner matches", flush=True)
+        report_owner_snapshot(config, boundary, data, report)
     root = output / config['id']
     root.mkdir(parents=True)
     public = 'land_relation' in config
@@ -312,6 +366,7 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--revision', type=int, required=True)
     parser.add_argument('--audit-only', action='store_true')
+    parser.add_argument('--reuse-boundaries', type=Path, help='Attach historical names to an existing verified parcel package')
     args = parser.parse_args()
     config = json.loads(CONFIG.read_text())
     selected = next((s for s in config['sources'] if s['id'] == args.source), None)
@@ -319,7 +374,11 @@ def main():
         parser.error(f'Unknown source {args.source}')
     counties = boundaries(config)
     boundary = counties[selected['county_name'].casefold()] if 'county_name' in selected else unary_union(list(counties.values()))
-    if args.audit_only:
+    if args.reuse_boundaries:
+        if args.audit_only or 'reported_owner_source' not in selected:
+            parser.error('--reuse-boundaries requires a configured historical owner source and builds a package')
+        add_reported_owners(selected, boundary, args.reuse_boundaries, args.output, args.revision)
+    elif args.audit_only:
         _, _, report = extract(selected, boundary)
         write(args.output / (args.source + '-coverage.json'), report)
     else:
