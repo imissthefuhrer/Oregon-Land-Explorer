@@ -139,7 +139,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
             loaded.setMaxZoomPreference(19.0)
             // Map-ready can precede native renderer creation during recreation.
             // Renderer-dependent cache policy belongs after its first complete frame.
-            loaded.addOnCameraMoveStartedListener { _ -> parcelGeneration++;viewportGeneration++ }
+            loaded.addOnCameraMoveStartedListener { reason ->
+                // Camera moves initiated by the app (including sheet placement)
+                // must not discard an exact tap queued for the current map.
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) parcelGeneration++
+                viewportGeneration++
+            }
             loaded.addOnCameraIdleListener { updateStatus();loadLegacyViewport() }
             mapView.addOnDidFinishRenderingMapListener { fully ->
                 if(fully && rendererResumed && !destroyed) {

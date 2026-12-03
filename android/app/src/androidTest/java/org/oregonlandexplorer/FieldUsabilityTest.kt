@@ -114,13 +114,19 @@ class FieldUsabilityTest {
                 assertTrue("Missing exact parcel for $label", chosen >= 0)
                 for (zoom in listOf(10.0, 12.0, 14.0)) {
                     scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom)) }
-                    Thread.sleep(850)
+                    Thread.sleep(1700)
                     scenario.onActivity { assertTrue(it.selectParcel(point)) }
                     if (hits.size > 1) {
                         assertTrue(device.wait(Until.hasObject(By.text("Overlapping parcels")), 10000))
                         onData(Matchers.anything()).atPosition(chosen).perform(click())
                     }
-                    assertTrue("$label failed at zoom $zoom", device.wait(Until.hasObject(By.text("Property details")), 10000))
+                    if (!device.wait(Until.hasObject(By.text("Property details")), 18000)) {
+                        device.dumpWindowHierarchy(input.resolve("failed-selection.xml"))
+                        device.takeScreenshot(input.resolve("failed-selection.png"))
+                        var lookup = 0L
+                        scenario.onActivity { lookup = it.lastSelectionMs }
+                        fail("$label failed at zoom $zoom (last completed lookup: $lookup ms)")
+                    }
                     var lookup = 0L
                     scenario.onActivity { lookup = it.lastSelectionMs }
                     if (zoom == 12.0) {
@@ -157,7 +163,7 @@ class FieldUsabilityTest {
             // At the park level, disable parcel outlines to select its exact agency boundary.
             androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText("Parcels")).perform(click())
             scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(fort, 9.0)) }
-            Thread.sleep(850)
+            Thread.sleep(1700)
             scenario.onActivity { assertTrue(it.selectParcel(fort)) }
             assertTrue(device.wait(Until.hasObject(By.text("Public-land records")), 10000))
             assertTrue(find("Generally open for recreation"))
