@@ -91,8 +91,8 @@ def extract(config, boundary=None):
                 for row in rows:
                     original = row['properties']
                     source_id = original[oid]
-                    if row['geometry'] is None:
-                        if not for_state:
+                    if row['geometry'] is None or (config.get('allow_nonspatial') and shape(row['geometry']).is_empty):
+                        if not for_state and not config.get('allow_nonspatial'):
                             raise ValueError(f'{source}: missing geometry for county parcel {source_id}')
                         missing_geometry.append(source_id)
                         continue
@@ -106,7 +106,7 @@ def extract(config, boundary=None):
                             '', 'unknown', 'not available', 'withheld', 'n/a', 'none', 'null',
                         } else None
                         if props['OWNERNAME']:
-                            props['owner_data_status'] = 'County owner field published by ODF. Verify current ownership with the county assessor.'
+                            props['owner_data_status'] = 'Public county GIS owner field. Verify current ownership with the county assessor.'
                     if 'agency' in config:
                         props['agency'] = config['agency']
                     feature = {'type': 'Feature', 'id': source_id, 'properties': props, 'geometry': row['geometry']}
@@ -156,6 +156,46 @@ def extract(config, boundary=None):
                                'duplicate_coordinate_sequences': polygon_duplicates} if not for_state else None,
     }
     return {'type': 'FeatureCollection', 'features': features}, audit, report
+
+
+def match_reported_owners(data, owner_data, owner_report):
+    """Match the separately published owner snapshot to unchanged county parcels."""
+    def identity(feature):
+        props = feature['properties']
+        fields = tuple(str(props.get(name) or '').strip().upper() for name in ('TAXLOT', 'TAXACCT'))
+        return fields if all(fields) else None
+
+    older = defaultdict(list)
+    for feature in owner_data['features']:
+        key = identity(feature)
+        if key:
+            older[key].append(feature)
+    current = Counter(identity(feature) for feature in data['features'])
+    edits = owner_report['source_editing_info'] or {}
+    layer_edited = edits.get('dataLastEditDate')
+    layer_date = datetime.fromtimestamp(layer_edited / 1000, timezone.utc).date().isoformat() if layer_edited else None
+    matches = 0
+    for feature in data['features']:
+        key = identity(feature)
+        candidates = older.get(key, [])
+        if not key or current[key] != 1 or len(candidates) != 1:
+            continue
+        existing = candidates[0]
+        name = existing['properties'].get('OWNERNAME')
+        if not name:
+            continue
+        a, b = shape(feature['geometry']), shape(existing['geometry'])
+        if not (a.equals_exact(b, tolerance=1e-7, normalize=True) or a.equals(b)):
+            continue
+        fields = feature['properties']
+        fields['REPORTED_OWNERNAME'] = name
+        fields['owner_source'] = owner_report['source']
+        fields['owner_data_status'] = (
+            f"Matched tax lot, account and geometry to a public owner layer"
+            f"{f' last edited {layer_date}' if layer_date else ''}. Ownership date unverified."
+        )
+        matches += 1
+    return matches
 
 
 def boundaries(config):
@@ -218,6 +258,14 @@ def indexed_public_polygons(data, audit):
 
 def build(config, output, boundary, revision):
     data, audit, report = extract(config, boundary)
+    if 'reported_owner_source' in config:
+        snapshot = config['reported_owner_source']
+        name_data, _, name_report = extract({
+            **config, **snapshot, 'fields': {**config['fields'], 'OWNERNAME': snapshot['owner_field']},
+        }, boundary)
+        report['historical_owner_matches'] = match_reported_owners(data, name_data, name_report)
+        report['historical_owner_source'] = name_report
+        print(f"{config['id']}: {report['historical_owner_matches']} historical owner matches", flush=True)
     root = output / config['id']
     root.mkdir(parents=True)
     public = 'land_relation' in config
