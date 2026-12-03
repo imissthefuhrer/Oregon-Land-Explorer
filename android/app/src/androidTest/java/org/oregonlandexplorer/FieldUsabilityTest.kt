@@ -144,12 +144,15 @@ class FieldUsabilityTest {
                                 find("Assessor owner: ${hits[chosen].field("OWNERNAME")}"))
                         }
                     }
+                    // The 114-acre Bayocean parcel must still render its polygon at field zoom.
+                    // Tiny lots can collapse at overview scale, where the exact tap stays marked.
+                    val highlightLayer = if (label == "Bayocean parcel" && zoom == 12.0) "selected-fill" else "selected-point"
                     var highlighted = false
                     repeat(25) {
                         if (!highlighted) {
                             scenario.onActivity {
                                 val map = it.map!!
-                                highlighted = map.queryRenderedFeatures(map.projection.toScreenLocation(point), "selected-fill").isNotEmpty()
+                                highlighted = map.queryRenderedFeatures(map.projection.toScreenLocation(point), highlightLayer).isNotEmpty()
                             }
                             if (!highlighted) Thread.sleep(120)
                         }

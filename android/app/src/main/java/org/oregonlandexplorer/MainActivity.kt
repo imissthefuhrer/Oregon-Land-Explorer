@@ -186,6 +186,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 lineColor("#514700"), lineWidth(6f), lineJoin(Property.LINE_JOIN_ROUND)))
             style.addLayer(LineLayer("selected-line", "selection").withProperties(
                 lineColor(SELECTION_COLOR), lineWidth(3.5f), lineJoin(Property.LINE_JOIN_ROUND)))
+            // Keep the exact tap visible when its polygon is smaller than a screen pixel.
+            style.addLayer(CircleLayer("selected-point", "selection").withProperties(
+                circleColor(SELECTION_COLOR), circleRadius(4f), circleStrokeColor("#514700"), circleStrokeWidth(1.5f)))
             style.addSource(GeoJsonSource("gps", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(CircleLayer("gps-dot", "gps").withProperties(circleColor("#298cff"),circleRadius(8f),circleStrokeColor("#ffffff"),circleStrokeWidth(3f)))
             for(name in installed.parcelLayerIds) style.getLayer(name)?.setProperties(visibility(if(parcelVisible) Property.VISIBLE else Property.NONE))
@@ -296,7 +299,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val currentMap = map ?: return
         currentMap.style?.getSourceAs<GeoJsonSource>("selection")?.let { selection ->
             if (geometry == null) selection.setGeoJson(EMPTY_SELECTION)
-            else selection.setGeoJson(Feature.fromGeometry(geometry))
+            else selection.setGeoJson(FeatureCollection.fromFeatures(listOf(
+                Feature.fromGeometry(geometry),
+                Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude))
+            )))
         }
         val otherBoundaries = land.filter { it !== selectedLand }
         val choose: (() -> Unit)? = if (publicLandVisible && otherBoundaries.isNotEmpty()) ({
