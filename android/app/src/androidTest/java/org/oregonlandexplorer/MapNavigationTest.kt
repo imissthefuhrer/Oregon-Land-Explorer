@@ -7,11 +7,11 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Debug
 import android.os.SystemClock
+import android.view.View
+import android.widget.Button
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import java.io.File
 import kotlin.math.abs
 import org.json.JSONArray
@@ -130,9 +130,7 @@ class MapNavigationTest {
                 })
             }
             await(scenario, "GPS dot at statewide zoom") { it.map!!.renders(parcel, "gps-dot") }
-            val gps = device.wait(Until.findObject(By.text("GPS")), 5000)
-            assertNotNull("GPS control", gps)
-            gps!!.click()
+            clickControl(scenario, "GPS")
             await(scenario, "GPS recenters from Oregon to the parcel") {
                 val camera = it.map!!.cameraPosition
                 val target = camera.target ?: return@await false
@@ -154,14 +152,22 @@ class MapNavigationTest {
     private val oregonSoutheast = LatLng(OregonOverview.bounds.latitudeSouth, OregonOverview.bounds.longitudeEast)
 
     private fun fit(scenario: ActivityScenario<MainActivity>) {
-        val button = device.wait(Until.findObject(By.text("Fit Oregon")), 5000)
-        assertNotNull("Fit Oregon control", button)
-        button!!.click()
+        clickControl(scenario, "Fit Oregon")
         await(scenario, "Statewide zoom and county geometry") {
             val map = it.map!!
             val bounds = map.projection.visibleRegion.latLngBounds
             map.cameraPosition.zoom < 6.0 && bounds.contains(oregonNorthwest) && bounds.contains(oregonSoutheast) &&
                 map.renders(LatLng(44.05, -121.30), "oregon-county-coverage")
+        }
+    }
+
+    private fun clickControl(scenario: ActivityScenario<MainActivity>, label: String) {
+        scenario.onActivity { activity ->
+            val matches = ArrayList<View>()
+            activity.window.decorView.findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT)
+            val button = matches.filterIsInstance<Button>().singleOrNull { it.text.toString() == label && it.isShown }
+            assertNotNull("$label control", button)
+            assertTrue("$label click", button!!.performClick())
         }
     }
 
