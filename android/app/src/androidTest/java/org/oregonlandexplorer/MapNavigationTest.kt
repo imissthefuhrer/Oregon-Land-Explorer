@@ -2,6 +2,7 @@ package org.oregonlandexplorer
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.RectF
 import android.location.Location
 import android.location.LocationManager
 import android.os.Debug
@@ -19,6 +20,7 @@ import org.junit.Test
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 
 class MapNavigationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -30,17 +32,31 @@ class MapNavigationTest {
         assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "Renderer ready") { it.ready && it.mapReadyMs > 0 }
-            lateinit var parcel: LatLng
-            var coastalDetail = false
+            lateinit var region: Region
             scenario.onActivity { activity ->
-                val installed = activity.region!!
-                val target = installed.manifest.getJSONObject("selection_test")
-                parcel = LatLng(target.getDouble("latitude"), target.getDouble("longitude"))
-                coastalDetail = installed.packages.any { it.id == "north-coast-outdoors" && it.enabled }
+                region = activity.region!!
                 assertTrue("Use the portrait emulator", activity.mapView.height > activity.mapView.width)
+            }
+            val coastalDetail = region.packages.any { it.id == "north-coast-outdoors" && it.enabled }
+            val parcel = region.parcelPackages.asSequence().mapNotNull { pack ->
+                pack.manifest.optJSONObject("selection_test")?.let {
+                    LatLng(it.getDouble("latitude"), it.getDouble("longitude"))
+                }
+            }.first { point -> region.select(point.latitude, point.longitude).size == 1 }
+            if (coastalDetail) {
+                assertEquals(setOf("41005", "41007", "41041", "41047", "41057"),
+                    region.parcelPackages.map { it.manifest.optString("county") }.filter { it.isNotEmpty() }.toSet())
+                assertEquals(115870, region.ownerPackages.single().manifest.getInt("owner_count"))
+                assertEquals(6, region.publicLandPackages.size)
             }
 
             fit(scenario)
+            await(scenario, "Statewide cities, highways, rivers and county names") { activity ->
+                val map = activity.map!!
+                val screen = RectF(0f, 0f, activity.mapView.width.toFloat(), activity.mapView.height.toFloat())
+                listOf("oregon-city-labels", "oregon-highways", "oregon-rivers", "oregon-counties-labels")
+                    .all { map.queryRenderedFeatures(screen, it).isNotEmpty() }
+            }
             scenario.onActivity {
                 val map = it.map!!
                 val bounds = map.projection.visibleRegion.latLngBounds
@@ -61,14 +77,17 @@ class MapNavigationTest {
             for ((name, wet, dry) in sites) {
                 move(scenario, wet, 15.0)
                 await(scenario, "$name ocean geometry") { it.map!!.renders(wet, "pacific-ocean") }
-                move(scenario, dry, 15.0)
-                // Wait for an ocean-bearing tile at both locations before testing the dry side.
                 var rendered = false
+                val listener = MapView.OnDidFinishRenderingMapListener { fully -> if (fully) rendered = true }
                 scenario.onActivity { activity ->
-                    activity.mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) rendered = true }
+                    activity.mapView.addOnDidFinishRenderingMapListener(listener)
+                    activity.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(dry, 15.0))
                 }
                 await(scenario, "$name dry-side render") { rendered }
-                scenario.onActivity { assertFalse("$name dry site was painted as ocean", it.map!!.renders(dry, "pacific-ocean")) }
+                scenario.onActivity {
+                    it.mapView.removeOnDidFinishRenderingMapListener(listener)
+                    assertFalse("$name dry site was painted as ocean", it.map!!.renders(dry, "pacific-ocean"))
+                }
             }
             for ((name, water) in listOf(
                 "Devils Lake" to LatLng(44.978, -123.989),
@@ -92,7 +111,7 @@ class MapNavigationTest {
                 move(scenario, parcel, 17.0)
                 await(scenario, "Regional parcel boundary") { it.map!!.renders(parcel, *it.region!!.parcelLayerIds.toTypedArray()) }
                 fit(scenario)
-                if (cycle % 3 == 2) samples.put(Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss)
+                if (cycle % 3 == 2) samples.put(Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss)
             }
             assertTrue("PSS growth across repeated navigation exceeded 64 MiB: $samples",
                 samples.getInt(samples.length() - 1) - samples.getInt(0) < 64 * 1024)

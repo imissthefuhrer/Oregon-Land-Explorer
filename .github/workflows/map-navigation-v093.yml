@@ -35,15 +35,30 @@ jobs:
           python scripts/stage-delivery-android.py
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
+      - uses: actions/cache/restore@v4
+        id: overview
+        with:
+          key: ole-overview-v1-${{ hashFiles('pipeline/oregon_overview.py', 'pipeline/vector/overview.lua', 'regions/oregon-sources.json') }}
+          path: |
+            android/app/src/main/assets/overview/
+            output/overview-validation.json
       - name: Build the bundled overview and coast assets
+        if: steps.overview.outputs.cache-hit != 'true'
         run: |
           python -m pip install -r pipeline/requirements.txt
           sudo apt-get update -qq
-          sudo apt-get install -y gdal-bin libboost-dev libboost-filesystem-dev libboost-program-options-dev libboost-system-dev liblua5.3-dev libshp-dev libsqlite3-dev rapidjson-dev
+          sudo apt-get install -y gdal-bin libboost-dev libboost-filesystem-dev libboost-program-options-dev libboost-system-dev lua5.3 liblua5.3-dev libshp-dev libsqlite3-dev rapidjson-dev
           git clone --depth 1 --branch v3.2.0 https://github.com/systemed/tilemaker.git work/tilemaker
           make -C work/tilemaker -j2
           sudo make -C work/tilemaker install
           python -m pipeline.oregon_overview
+      - uses: actions/cache/save@v4
+        if: steps.overview.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.overview.outputs.cache-primary-key }}
+          path: |
+            android/app/src/main/assets/overview/
+            output/overview-validation.json
       - name: Build with the existing signing identity
         env:
           OLE_SIGNING_KEY: '${{ secrets.OLE_SIGNING_KEY }}'
@@ -102,6 +117,12 @@ jobs:
             output/overview-pss-kib.json
           if-no-files-found: error
           retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: map-navigation-test-apk
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

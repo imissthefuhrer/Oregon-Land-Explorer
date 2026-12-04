@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 pkg=org.oregonlandexplorer.expanded
-apk=android/app/build/outputs/apk/debug/app-debug.apk
-tests=android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-
-bash scripts/test-ownership-selection-v092.sh
+if [[ "${1:-}" != --installed ]]; then
+    bash scripts/test-ownership-selection-v092.sh
+fi
 adb shell svc wifi disable
 adb shell svc data disable
 adb shell pm grant "$pkg" android.permission.ACCESS_COARSE_LOCATION

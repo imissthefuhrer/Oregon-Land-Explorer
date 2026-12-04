@@ -3,6 +3,7 @@ import argparse
 import gzip
 import json
 from pathlib import Path
+from zipfile import ZipFile
 
 import mapbox_vector_tile
 from pmtiles.reader import MmapSource, Reader, all_tiles
@@ -53,9 +54,12 @@ def write_features(path, features):
 def build_coast(archive, output):
     west, south, east, north = map(str, COAST_ENVELOPE)
     clipped = WORK / 'water-clipped.geojson'
+    coast_dir = 'water-polygons-split-4326'
+    with ZipFile(archive) as source:
+        for extension in ('shp', 'shx', 'dbf', 'prj'):
+            source.extract(f'{coast_dir}/water_polygons.{extension}', WORK)
     run('ogr2ogr', '-overwrite', '-f', 'GeoJSON', '-spat', west, south, east, north,
-        '-clipsrc', 'spat_extent', clipped,
-        f'/vsizip/{archive.resolve()}/water-polygons-split-4326/water_polygons.shp')
+        '-clipsrc', 'spat_extent', clipped, WORK / coast_dir / 'water_polygons.shp')
     pieces = [make_valid(shape(item['geometry'])) for item in json.loads(clipped.read_text())['features']
               if item['geometry']]
     # The upstream ocean polygons overlap at boundaries. Dissolve those overlaps
@@ -106,7 +110,7 @@ def build_overview(osm, output):
     }
     config['layers']['water'].update(filter_below=9, filter_area=0.0002)
     for layer in ('roads', 'waterway', 'water'):
-        config['layers'][layer]['simplify_below'] = 10
+        config['layers'][layer].update(simplify_below=10, simplify_level=0.0003)
     write(WORK / 'tilemaker.json', config)
     output.unlink(missing_ok=True)
     run('tilemaker', '--input', osm, '--output', output, '--config', WORK / 'tilemaker.json',
