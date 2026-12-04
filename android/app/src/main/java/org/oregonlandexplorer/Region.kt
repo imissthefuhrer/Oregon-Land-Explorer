@@ -68,23 +68,33 @@ class Region(private val context: Context) {
      * cannot resurrect a stale boundary from an overlapping older region. */
     fun select(latitude: Double, longitude: Double): List<Feature> {
         if(!containsParcel(latitude,longitude)) return emptyList()
-        val ordered=parcelPackages.sortedWith(compareByDescending<MapPackage> { java.time.Instant.parse(it.manifest.getString("extracted_at")) }.thenBy { it.id })
-        val keys=ordered.filter { it.contains(latitude,longitude) }.flatMap { ParcelDatabase.candidates(it,latitude,longitude) }.toSet()
-        require(keys.size<=256) { "Too many overlapping parcel candidates" }
-        var selectedBytes=0
-        return keys.mapNotNull { key ->
-            val pair=ordered.firstNotNullOfOrNull { pack -> ParcelDatabase.lookup(pack,key)?.let { pack to it } }
-            pair?.takeIf { ParcelDatabase.contains(it.second,latitude,longitude) }?.let { (pack,feature) ->
-                selectedBytes+=feature.toJson().length
-                require(selectedBytes<=8*1024*1024) { "Selected overlapping parcels exceed the detail budget; inspect source data" }
-                feature.addStringProperty("source_extracted_at",pack.manifest.getString("extracted_at"))
-                feature.addStringProperty("source_package",pack.manifest.getString("name"))
-                pack.manifest.optString("parcel_source").takeIf { it.isNotEmpty() }?.let {
-                    feature.addStringProperty("parcel_source",it)
-                }
-                OwnerDatabase.enrich(feature,ownerPackages)
-                feature
+        val ordered = parcelPackages.sortedWith(ParcelDuplicates.sourceOrder)
+        val keys = ordered.filter { it.contains(latitude, longitude) }.flatMap { pack ->
+            ParcelDatabase.candidates(pack, latitude, longitude).map { pack.manifest.optString("parcel_source") to it }
+        }.toSet()
+        require(keys.size <= 256) { "Too many overlapping parcel candidates" }
+        var selectedBytes = 0
+        val hits = keys.mapNotNull { (source, key) ->
+            val record = ordered.firstNotNullOfOrNull { pack ->
+                if (pack.manifest.optString("parcel_source") == source) {
+                    ParcelDatabase.lookup(pack, key)?.let { ParcelRecord(pack, it) }
+                } else null
             }
+            record?.takeIf { ParcelDatabase.contains(it.feature, latitude, longitude) }?.also {
+                selectedBytes += it.feature.toJson().length
+                require(selectedBytes <= 8 * 1024 * 1024) { "Selected overlapping parcels exceed the detail budget; inspect source data" }
+            }
+        }
+        return ParcelDuplicates.groups(hits).map { records ->
+            val (pack, feature) = records.first()
+            feature.addStringProperty("source_extracted_at", pack.manifest.getString("extracted_at"))
+            feature.addStringProperty("source_package", pack.manifest.getString("name"))
+            pack.manifest.optString("parcel_source").takeIf { it.isNotEmpty() }?.let {
+                feature.addStringProperty("parcel_source", it)
+            }
+            OwnerDatabase.enrich(feature, ownerPackages)
+            ParcelDuplicates.retainAttributes(feature, records.drop(1))
+            feature
         }
     }
     internal fun publicLandAt(latitude: Double, longitude: Double): List<PublicLandHit> = buildList {

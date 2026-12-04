@@ -29,6 +29,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.maps.*
 import org.maplibre.android.style.layers.*
 import org.maplibre.android.style.layers.PropertyFactory.*
@@ -187,7 +188,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             style.addLayer(LineLayer("selected-line", "selection").withProperties(
                 lineColor(SELECTION_COLOR), lineWidth(3.5f), lineJoin(Property.LINE_JOIN_ROUND)))
             // Keep the exact tap visible when its polygon is smaller than a screen pixel.
-            style.addLayer(CircleLayer("selected-point", "selection").withProperties(
+            style.addSource(GeoJsonSource("selection-tap", EMPTY_SELECTION))
+            style.addLayer(CircleLayer("selected-point", "selection-tap").withProperties(
                 circleColor(SELECTION_COLOR), circleRadius(4f), circleStrokeColor("#514700"), circleStrokeWidth(1.5f)))
             style.addSource(GeoJsonSource("gps", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(CircleLayer("gps-dot", "gps").withProperties(circleColor("#298cff"),circleRadius(8f),circleStrokeColor("#ffffff"),circleStrokeWidth(3f)))
@@ -283,12 +285,32 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 
+    private var hiddenDuplicates = emptyMap<String, Set<String>>()
+
+    private fun updateDuplicateFilters(style: Style, exclusions: Map<String, Set<String>>) {
+        for (source in hiddenDuplicates.keys + exclusions.keys) {
+            val filter = exclusions[source]?.map { key ->
+                Expression.neq(
+                    Expression.get("parcel_key"),
+                    Expression.literal(key)
+                )
+            }?.toTypedArray()
+            val visible = if (filter == null) Expression.literal(true)
+                else Expression.all(*filter)
+            style.getLayerAs<FillLayer>("parcel-fill$source")?.setFilter(visible)
+            style.getLayerAs<LineLayer>("parcel-line$source")?.setFilter(visible)
+        }
+        hiddenDuplicates = exclusions
+    }
+
     private fun clearSelection() {
         parcelGeneration++
         selectionBack.isEnabled = false
-        if (propertySheet.isOpen) {
-            propertySheet.hide()
-            map?.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(EMPTY_SELECTION)
+        if (propertySheet.isOpen) propertySheet.hide()
+        map?.style?.let { style ->
+            style.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(EMPTY_SELECTION)
+            style.getSourceAs<GeoJsonSource>("selection-tap")?.setGeoJson(EMPTY_SELECTION)
+            if (hiddenDuplicates.isNotEmpty()) updateDuplicateFilters(style, emptyMap())
         }
     }
 
@@ -297,12 +319,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
         land: List<PublicLandHit>, selectedLand: PublicLandHit? = null
     ) {
         val currentMap = map ?: return
-        currentMap.style?.getSourceAs<GeoJsonSource>("selection")?.let { selection ->
-            if (geometry == null) selection.setGeoJson(EMPTY_SELECTION)
-            else selection.setGeoJson(FeatureCollection.fromFeatures(listOf(
-                Feature.fromGeometry(geometry),
-                Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude))
-            )))
+        currentMap.style?.let { style ->
+            val boundary = geometry?.let { FeatureCollection.fromFeature(Feature.fromGeometry(it)) }
+            style.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(boundary ?: EMPTY_SELECTION)
+            style.getSourceAs<GeoJsonSource>("selection-tap")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)))
+            updateDuplicateFilters(style, parcel?.let(ParcelDuplicates::renderExclusions).orEmpty())
         }
         val otherBoundaries = land.filter { it !== selectedLand }
         val choose: (() -> Unit)? = if (publicLandVisible && otherBoundaries.isNotEmpty()) ({
@@ -315,7 +336,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }.show()
             }
         }) else null
-        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point)), choose)
+        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point), RecreationEvidence.destination(point)), choose)
         selectionBack.isEnabled = true
 
         // Keep a tap near the bottom of the screen above the expanded sheet.
@@ -402,7 +423,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val m=p.manifest
             "${if(p.enabled) "Enabled" else "Disabled"}: ${m.getString("name")}\n${p.kind} · revision ${m.optInt("revision",1)} · ${"%.2f".format(p.payloadBytes/1048576.0)} MiB\nBounds W,S,E,N: ${m.getJSONArray("bbox")}\nExtracted: ${m.optString("extracted_at")}\n${m.getString("attribution")}"
         }
-        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Legal public access remains unknown.\n\nAll map data, labels and fonts are local. No internet permission. Vector geometry is stored through zoom 15 and magnified above it; aerial through zoom 17. Home coverage must be checked privately using GPS.")
+        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nAll map data, labels and fonts are local. No internet permission. Vector geometry is stored through zoom 15 and magnified above it; aerial through zoom 17. Home coverage must be checked privately using GPS.")
     }
     private fun showRegions() {
         val items=arrayOf("Return to downloaded basemap", "Gervais countryside", "St. Louis Ponds", "Willamette Mission State Park", "Silver Falls State Park", "Import .olepack from Downloads", "Manage installed packages", if(aerialVisible) "Use outdoor basemap" else "Show installed optional aerial", "County coverage", "Salem", "Gates", "Detroit", "Import complete county ZIP", "Enable all county maps", if(publicLandVisible) "Hide public-land shading" else "Show public-land shading")

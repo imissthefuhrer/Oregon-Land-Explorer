@@ -60,8 +60,8 @@ The complete private delivery and provenance correction are reviewed in
 - `android/`: native app and instrumentation
 - [Preserved first-prototype documentation](docs/offline-android-prototype.md)
 
-**Legal public access remains unknown** unless separately established. An owner
-name, road, trail or park polygon is not permission to enter. Production owner
+**Designated public recreation areas** use agency records to report general
+recreational access. Posted closures and site rules take precedence. Production owner
 datasets and private home coordinates are never committed. Privately verify
 coverage using GPS.
 

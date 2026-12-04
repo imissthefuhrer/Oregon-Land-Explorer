@@ -24,21 +24,30 @@ internal enum class Ownership { PUBLIC, PRIVATE, UNKNOWN }
 internal data class ReportedOwner(val name: String, val kind: Ownership)
 
 private fun normalized(name: String) = name.lowercase(Locale.ROOT)
-    .replace("&", " and ").replace(Regex("[^a-z0-9 ]"), "").replace(Regex(" +"), " ").trim()
+    .replace("&", " and ").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
 
-private fun ownerIdentity(name: String): String = when (val n = normalized(name)) {
+internal const val OPRD = "oregon parks and recreation department"
+private const val ODF = "oregon department of forestry"
+private const val BLM = "bureau of land management"
+private const val USFS = "usda forest service"
+
+internal fun ownerIdentity(name: String): String = when (val n = normalized(name)) {
     "blm", "us bureau of land management", "usdi bureau of land management",
     "usdi bureau of land management oc lands", "us bureau of land management oc lands",
-    "us bureau of land management o c lands" -> "bureau of land management"
-    "usfs", "us forest service" -> "usda forest service"
-    "oprd", "parks and recreation dept", "oregon parks and rec" -> "oregon parks and recreation department"
-    "odsl", "dept of state lands" -> "oregon department of state lands"
-    "dept of forestry" -> "oregon department of forestry"
-    "oregon board of forestry" -> "oregon department of forestry"
+    "us bureau of land management o c lands", "united states bureau of land management",
+    "u s bureau of land management" -> BLM
+    "usfs", "us forest service", "u s forest service", "united states forest service",
+    "us dept of agriculture forest service", "us department of agriculture forest service" -> USFS
+    "oprd", "parks and recreation dept", "parks and recreation department", "oregon parks and rec",
+    "state of oregon parks and rec", "state of oregon parks and recreation",
+    "state of oregon parks and recreation department", "state of oregon parks and recreation dept",
+    "oregon parks and recreation dept", "oregon state parks", "oregon state parks and recreation department" -> OPRD
+    "odsl", "dsl", "dept of state lands", "state of oregon department of state lands" -> "oregon department of state lands"
+    "odf", "dept of forestry", "oregon board of forestry", "state of oregon department of forestry" -> ODF
     "oregon state of" -> "state of oregon"
-    "dept of transportation" -> "oregon department of transportation"
-    "dept of fish and wildlife" -> "oregon department of fish and wildlife"
-    "usa", "united states of america" -> "united states"
+    "odot", "dept of transportation", "state of oregon department of transportation" -> "oregon department of transportation"
+    "odfw", "dept of fish and wildlife", "state of oregon department of fish and wildlife" -> "oregon department of fish and wildlife"
+    "usa", "u s a", "united states of america" -> "united states"
     else -> n
 }
 
@@ -89,7 +98,7 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
     val hasExplicitFeeTitle = odfFee && feeHolder != null
     val owner: ReportedOwner? = when {
         odfFee -> feeHolder?.let { ReportedOwner(it, namedOwnership(it)) }
-        relation == "surface-ownership" -> agency?.takeUnless { normalized(it) == "not stateowned" }?.let {
+        relation == "surface-ownership" -> agency?.takeUnless { normalized(it) in setOf("not stateowned", "not state owned") }?.let {
             val kind = if (pack.id == "oregon-state-land-inventory" &&
                 source == "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/FeatureServer/0"
             ) Ownership.PUBLIC else namedOwnership(it)
@@ -105,10 +114,13 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
         else -> null
     }
 
-    val recreation = RecreationEvidence.park(site, classification, source)
+    private val agencyIdentity = agency?.let(::ownerIdentity)
+    val recreation = RecreationEvidence.park(site, classification, source, agencyIdentity)
         ?: RecreationEvidence.stateForest.takeIf {
-            odfFee && agency == "ODF" && feeHolder?.let(::ownerIdentity) == "oregon department of forestry"
+            odfFee && agencyIdentity == ODF && feeHolder?.let(::ownerIdentity) == ODF
         }
+        ?: RecreationEvidence.federal(pack.id, source, site, classification, agencyIdentity)
+    val accessRestriction = RecreationEvidence.restriction(field("legal_access") ?: field("access"))
 
     val label = listOfNotNull(site ?: owner?.name ?: agency, role).joinToString(" · ")
     val technical: String get() = listOfNotNull(
@@ -122,7 +134,7 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
 
 internal class PropertyDetails(
     parcel: Feature?, val land: List<PublicLandHit>, selectedLand: PublicLandHit? = null,
-    val nearbyRecreation: RecreationNotice? = null
+    val nearbyRecreation: RecreationNotice? = null, destination: RecreationNotice? = null
 ) {
     private fun usableName(name: String?) = name?.takeUnless {
         normalized(it) in setOf("", "not available", "unknown", "withheld", "null", "na", "none")
@@ -144,9 +156,12 @@ internal class PropertyDetails(
             (parcelOwnership != Ownership.UNKNOWN && it.kind != Ownership.UNKNOWN && parcelOwnership != it.kind)
     }
 
-    val recreation = pointRecords.mapNotNull { it.recreation }.distinct()
+    val recreation = (listOfNotNull(destination) + pointRecords.mapNotNull { it.recreation }).distinct()
+    private val restrictions = (listOfNotNull(RecreationEvidence.restriction(parcel?.field("legal_access"))) +
+        pointRecords.mapNotNull { it.accessRestriction }).distinct()
     val management = pointRecords.mapNotNull { it.management }.distinct()
     val access = when {
+        restrictions.isNotEmpty() -> restrictions.joinToString("\n")
         recreation.isNotEmpty() -> recreation.map { it.access }.distinct().joinToString("\n")
         !discrepancy && (parcelOwnership == Ownership.PRIVATE || pointOwnership == Ownership.PRIVATE) ->
             "Permission required unless a public route or easement applies."
@@ -182,6 +197,7 @@ internal class PropertyDetails(
     val technical = (listOf(
         "Tax lot" to "TAXLOT", "Account" to "TAXACCT", "Parcel number" to "parcel_number",
         "Owner record" to "owner_data_status", "Historical or unverified owner" to "REPORTED_OWNERNAME",
+        "Historical ownership source" to "historical_owner_source",
         "Ownership source" to "owner_source", "Owner data date" to "owner_data_as_of",
         "Owner record retrieved" to "owner_retrieved_utc", "Source extract" to "source_extracted_at",
         "Region" to "source_package", "Parcel publisher" to "parcel_source",

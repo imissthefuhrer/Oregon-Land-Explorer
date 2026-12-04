@@ -268,7 +268,7 @@ class OregonExpansionTest {
             assertTrue("Public-land details did not open with parcel outlines hidden",
                 device.wait(Until.hasObject(By.text("Public-land records")), 15000))
             assertTrue(device.hasObject(By.textContains("Oregon Parks and Recreation Department")))
-            assertTrue(device.hasObject(By.textContains("Public recreation in designated visitor areas")))
+            assertTrue(device.hasObject(By.textContains("Generally open for recreation in designated visitor areas")))
             device.pressBack()
             report.put("park_popup_with_parcels_hidden", true)
             menu("Hide public-land shading")
