@@ -8,7 +8,8 @@
     "pacific": {
       "type": "geojson",
       "data": "asset://overview/pacific.geojson",
-      "maxzoom": 15
+      "maxzoom": 15,
+      "tolerance": 0.04
     }
   },
   "layers": [

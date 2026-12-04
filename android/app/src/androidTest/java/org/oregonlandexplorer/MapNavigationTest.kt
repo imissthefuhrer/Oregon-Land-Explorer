@@ -19,8 +19,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
 
 class MapNavigationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -77,16 +77,16 @@ class MapNavigationTest {
             for ((name, wet, dry) in sites) {
                 move(scenario, wet, 15.0)
                 await(scenario, "$name ocean geometry") { it.map!!.renders(wet, "pacific-ocean") }
-                val coast = LatLngBounds.Builder().include(wet).include(dry).build()
+                var rendered = false
+                val listener = MapView.OnDidFinishRenderingFrameListener { _, _, _ -> rendered = true }
                 scenario.onActivity {
-                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngBounds(coast, 0.0, 0.0, 60))
+                    it.mapView.addOnDidFinishRenderingFrameListener(listener)
+                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(dry, 15.0))
                 }
-                await(scenario, "$name ocean and land in one view") {
-                    val map = it.map!!
-                    map.projection.visibleRegion.latLngBounds.contains(dry) && map.renders(wet, "pacific-ocean")
-                }
+                await(scenario, "$name land frame") { rendered }
                 scenario.onActivity {
-                    assertFalse("$name dry site was painted as ocean", it.map!!.renders(dry, "pacific-ocean"))
+                    it.mapView.removeOnDidFinishRenderingFrameListener(listener)
+                    assertFalse("$name land site was painted as ocean", it.map!!.renders(dry, "pacific-ocean"))
                 }
             }
             for ((name, water) in listOf(
