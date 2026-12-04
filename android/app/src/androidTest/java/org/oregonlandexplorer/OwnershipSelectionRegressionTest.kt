@@ -104,15 +104,19 @@ class OwnershipSelectionRegressionTest {
                 assertTrue(it.selectParcel(tap))
             }
             await {
-                val style = it.map?.style ?: return@await false
+                val map = it.map ?: return@await false
+                val style = map.style ?: return@await false
                 val marker = style.getSourceAs<GeoJsonSource>("selection-tap")!!.querySourceFeatures(null)
                 val boundary = style.getSourceAs<GeoJsonSource>("selection")!!.querySourceFeatures(null)
                 if (marker.isEmpty() || boundary.isEmpty()) return@await false
-                val point = marker.single().geometry() as Point
-                assertEquals(tap.latitude, point.latitude(), 2e-5)
-                assertEquals(tap.longitude, point.longitude(), 2e-5)
+                // MapLibre source queries can return the same point from adjacent tile buffers.
+                for (feature in marker) {
+                    val point = feature.geometry() as Point
+                    assertEquals(tap.latitude, point.latitude(), 2e-5)
+                    assertEquals(tap.longitude, point.longitude(), 2e-5)
+                }
                 assertTrue(boundary.all { feature -> feature.geometry()?.type() in listOf("Polygon", "MultiPolygon") })
-                true
+                map.queryRenderedFeatures(map.projection.toScreenLocation(tap), "selected-point").isNotEmpty()
             }
         }
     }
