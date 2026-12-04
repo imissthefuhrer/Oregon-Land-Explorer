@@ -3,6 +3,7 @@ import argparse
 import gzip
 import json
 from pathlib import Path
+from subprocess import CalledProcessError
 from zipfile import ZipFile
 
 import mapbox_vector_tile
@@ -18,6 +19,8 @@ from .packages import sha
 
 OSM = 'https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf'
 COAST = 'https://osmdata.openstreetmap.de/download/water-polygons-split-4326.zip'
+OSM_WEST = 'https://download.openstreetmap.fr/extracts/north-america/us-west.osm.pbf'
+COAST_MIRROR = 'https://osmdata.mapki.com/water-polygons-split-4326.zip'
 COAST_ENVELOPE = (-132, 40, -122, 48)
 ASSETS = Path('android/app/src/main/assets/overview')
 WORK = Path('work/oregon-overview')
@@ -36,10 +39,19 @@ COAST_SAMPLES = {
 def download(url, dest):
     if not dest.exists():
         partial = dest.with_suffix('.download')
-        run('curl', '-4', '--fail', '--location', '--retry', '4', '--retry-all-errors',
+        run('curl', '--fail', '--location', '--retry', '1', '--retry-all-errors',
             '--connect-timeout', '30', '--max-time', '900', '--output', partial, url)
         partial.replace(dest)
     return dest
+
+
+def download_first(candidates):
+    for url, dest in candidates:
+        try:
+            return download(url, dest), url
+        except CalledProcessError as error:
+            print(f'Could not download {url}: {error.returncode}', flush=True)
+    raise RuntimeError('No configured bulk-data source could be reached')
 
 
 def feature(geometry, **properties):
@@ -54,12 +66,14 @@ def write_features(path, features):
 def build_coast(archive, output):
     west, south, east, north = map(str, COAST_ENVELOPE)
     clipped = WORK / 'water-clipped.geojson'
-    coast_dir = 'water-polygons-split-4326'
     with ZipFile(archive) as source:
-        for extension in ('shp', 'shx', 'dbf', 'prj'):
-            source.extract(f'{coast_dir}/water_polygons.{extension}', WORK)
+        shapes = [Path(name) for name in source.namelist() if Path(name).name == 'water_polygons.shp']
+        if len(shapes) != 1:
+            raise ValueError('Expected one water_polygons shapefile')
+        for extension in ('.shp', '.shx', '.dbf', '.prj'):
+            source.extract(shapes[0].with_suffix(extension).as_posix(), WORK)
     run('ogr2ogr', '-overwrite', '-f', 'GeoJSON', '-spat', west, south, east, north,
-        '-clipsrc', 'spat_extent', clipped, WORK / coast_dir / 'water_polygons.shp')
+        '-clipsrc', 'spat_extent', clipped, WORK / shapes[0])
     pieces = [make_valid(shape(item['geometry'])) for item in json.loads(clipped.read_text())['features']
               if item['geometry']]
     # The upstream ocean polygons overlap at boundaries. Dissolve those overlaps
@@ -138,17 +152,29 @@ def main():
     args = parser.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     ASSETS.mkdir(parents=True, exist_ok=True)
-    osm = args.osm or download(OSM, WORK / 'oregon.osm.pbf')
-    coast = args.coast or download(COAST, WORK / 'water-polygons-split-4326.zip')
+    osm, osm_url = (args.osm, 'provided Oregon extract') if args.osm else download_first([
+        (OSM, WORK / 'oregon.osm.pbf'),
+        (OSM.replace('download.geofabrik.de', 'download-ext2.geofabrik.de'), WORK / 'oregon-mirror.osm.pbf'),
+        (OSM_WEST, WORK / 'us-west.osm.pbf'),
+    ])
+    compact_osm = osm
+    if osm_url == OSM_WEST:
+        compact_osm = WORK / 'oregon-from-us-west.osm.pbf'
+        run('osmium', 'extract', '-b', ','.join(map(str, OREGON_ENVELOPE)), '-s', 'smart',
+            osm, '-o', compact_osm, '--overwrite')
+    coast, coast_url = (args.coast, 'provided WGS84 ocean archive') if args.coast else download_first([
+        (COAST, WORK / 'water-polygons-split-4326.zip'),
+        (COAST_MIRROR, WORK / 'water-polygons-mirror.zip'),
+    ])
     ocean = build_coast(coast, ASSETS / 'pacific.geojson')
     build_counties(ocean, ASSETS / 'counties.geojson')
-    build_overview(osm, ASSETS / 'overview.pmtiles')
+    build_overview(compact_osm, ASSETS / 'overview.pmtiles')
     files = {p.name: p.stat().st_size for p in ASSETS.iterdir()}
     if sum(files.values()) > LIMIT:
         raise ValueError(f'Overview exceeds its 5 MiB data budget: {files}')
     Path('output').mkdir(exist_ok=True)
     write(Path('output/overview-validation.json'), {'files': files,
-          'osm': {'source': OSM, 'sha256': sha(osm)}, 'coast': {'source': COAST, 'sha256': sha(coast)},
+          'osm': {'source': osm_url, 'sha256': sha(osm)}, 'coast': {'source': coast_url, 'sha256': sha(coast)},
           'counties': json.loads(CONFIG.read_text())['county_boundary'],
           'validated_ocean_land_pairs': list(COAST_SAMPLES)})
 
