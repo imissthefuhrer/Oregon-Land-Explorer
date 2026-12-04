@@ -21,3 +21,4 @@ android/app/src/androidTest/assets/
 *.sqlite-*
 private-data/
 owner-exports/
+android/app/src/main/assets/overview/

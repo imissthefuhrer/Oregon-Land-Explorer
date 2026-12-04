@@ -111,6 +111,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
             gravity = Gravity.TOP or Gravity.END
             setMargins(8.dp, 4.dp, 8.dp, 0)
         })
+        mapFrame.addView(Button(this).apply {
+            text = "Fit Oregon"
+            isAllCaps = false
+            minHeight = 48.dp
+            setOnClickListener { fitOregon() }
+        }, CoordinatorLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.TOP or Gravity.START
+            setMargins(8.dp, 4.dp, 8.dp, 0)
+        })
         selectionBack = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() { clearSelection() }
         }
@@ -136,7 +145,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
             map = loaded
             loaded.uiSettings.isLogoEnabled = false
             loaded.uiSettings.isAttributionEnabled = false // Full source attribution lives in the Info sheet.
-            loaded.setMinZoomPreference(8.0)
             loaded.setMaxZoomPreference(19.0)
             // Map-ready can precede native renderer creation during recreation.
             // Renderer-dependent cache policy belongs after its first complete frame.
@@ -175,8 +183,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
         clearSelection()
         viewportGeneration++
         val camera=map?.cameraPosition
-        map?.setMinZoomPreference(installed.manifest.getInt("minzoom").toDouble())
-        map?.setMaxZoomPreference(19.0)
         map?.setStyle(Style.Builder().fromJson(installed.style(aerialVisible))) { style ->
             style.addSource(GeoJsonSource("parcels", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(FillLayer("parcel-fill", "parcels").withProperties(fillColor("#ffb547"), fillOpacity(0.025f)))
@@ -394,6 +400,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             content.addView(row)
         }
         content.addView(label("Map legend", 22f).apply { ViewCompat.setAccessibilityHeading(this, true) })
+        item("County with installed parcel data", OregonOverview.COVERED_COLOR)
+        item("County without installed parcel data", OregonOverview.UNINSTALLED_COLOR)
         item("Selected boundary", SELECTION_COLOR, outline = "#514700")
         item("Assessor parcel boundary", "#B27A25", false)
         item("Reported public surface ownership", publicLandColor("surface-ownership"))
@@ -423,7 +431,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val m=p.manifest
             "${if(p.enabled) "Enabled" else "Disabled"}: ${m.getString("name")}\n${p.kind} · revision ${m.optInt("revision",1)} · ${"%.2f".format(p.payloadBytes/1048576.0)} MiB\nBounds W,S,E,N: ${m.getJSONArray("bbox")}\nExtracted: ${m.optString("extracted_at")}\n${m.getString("attribution")}"
         }
-        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nAll map data, labels and fonts are local. No internet permission. Vector geometry is stored through zoom 15 and magnified above it; aerial through zoom 17. Home coverage must be checked privately using GPS.")
+        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use the Geofabrik Oregon extract. Ocean polygons are derived from the OSM coastline by osmdata.openstreetmap.de. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. No internet permission. Vector geometry is stored through zoom 15 and magnified above it; aerial through zoom 17. Home coverage must be checked privately using GPS.")
     }
     private fun showRegions() {
         val items=arrayOf("Return to downloaded basemap", "Gervais countryside", "St. Louis Ponds", "Willamette Mission State Park", "Silver Falls State Park", "Import .olepack from Downloads", "Manage installed packages", if(aerialVisible) "Use outdoor basemap" else "Show installed optional aerial", "County coverage", "Salem", "Gates", "Detroit", "Import complete county ZIP", "Enable all county maps", if(publicLandVisible) "Hide public-land shading" else "Show public-land shading")
@@ -552,6 +560,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
             } }
         }
     }
+    private fun fitOregon() {
+        val currentMap = map?.takeIf { ready } ?: return
+        clearSelection()
+        currentMap.animateCamera(CameraUpdateFactory.newLatLngBounds(OregonOverview.bounds, 0.0, 0.0, 24.dp))
+    }
+
     fun home() {
         val b=region?.manifest?.getJSONArray("bbox") ?: return
         map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng((b.getDouble(1)+b.getDouble(3))/2,(b.getDouble(0)+b.getDouble(2))/2),11.0))
@@ -571,10 +585,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val installed=region ?: return
         val regionLabel=installed.manifest.getString("name")
         val fullyInside = bounds != null && installed.contains(bounds.latitudeNorth,bounds.longitudeEast) && installed.contains(bounds.latitudeSouth,bounds.longitudeWest)
-        val detail=if(target!=null && !installed.containsParcel(target.latitude,target.longitude)) " · parcels not installed here" else ""
+        val overview = target != null && OregonOverview.contains(target.latitude, target.longitude) &&
+            (map?.cameraPosition?.zoom ?: 0.0) < OregonOverview.REGIONAL_ZOOM
+        val detail=if(!overview && target!=null && !installed.containsParcel(target.latitude,target.longitude)) " · parcels not installed here" else ""
         val aerial=if(aerialVisible && target!=null && !installed.containsAerial(target.latitude,target.longitude)) " · aerial not installed here" else ""
         status.text = (if(online) "Online · " else "Offline · ") + when {
-            target == null || !installed.contains(target.latitude,target.longitude) -> "Area not downloaded · tap Region"
+            overview -> "Oregon overview"
+            target == null || !installed.contains(target.latitude,target.longitude) -> "Detailed map not installed here"
             !fullyInside -> "Local $regionLabel · view extends beyond download"
             else -> "Local $regionLabel · ready"
         } + detail + aerial + parcelLoadNote + (LocalTiles.lastError?.let { " · tile read failed: $it" } ?: "")

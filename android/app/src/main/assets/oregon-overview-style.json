@@ -1,0 +1,131 @@
+{
+  "sources": {
+    "oregon-counties": {
+      "type": "geojson",
+      "data": "asset://overview/counties.geojson",
+      "maxzoom": 9
+    },
+    "pacific": {
+      "type": "geojson",
+      "data": "asset://overview/pacific.geojson",
+      "maxzoom": 15
+    }
+  },
+  "layers": [
+    {
+      "id": "oregon-county-coverage",
+      "type": "fill",
+      "source": "oregon-counties",
+      "maxzoom": 9,
+      "paint": {
+        "fill-color": "#eee9db",
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 1, 9, 0]
+      }
+    },
+    {
+      "id": "pacific-ocean",
+      "type": "fill",
+      "source": "pacific",
+      "paint": { "fill-color": "#a9d6ea" }
+    },
+    {
+      "id": "oregon-water",
+      "type": "fill",
+      "source": "oregon-overview",
+      "source-layer": "water",
+      "maxzoom": 10,
+      "paint": { "fill-color": "#8fc8dc" }
+    },
+    {
+      "id": "oregon-rivers",
+      "type": "line",
+      "source": "oregon-overview",
+      "source-layer": "waterway",
+      "maxzoom": 9,
+      "paint": {
+        "line-color": "#68afca",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.6, 9, 1.4],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 8, 1, 9, 0]
+      }
+    },
+    {
+      "id": "oregon-highways",
+      "type": "line",
+      "source": "oregon-overview",
+      "source-layer": "roads",
+      "maxzoom": 9,
+      "layout": { "line-join": "round", "line-cap": "round" },
+      "paint": {
+        "line-color": "#ba8550",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 8, 1.8],
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 8, 1, 9, 0]
+      }
+    },
+    {
+      "id": "oregon-county-boundaries",
+      "type": "line",
+      "source": "oregon-counties",
+      "maxzoom": 9,
+      "filter": ["==", ["geometry-type"], "Polygon"],
+      "paint": {
+        "line-color": "#8b8089",
+        "line-width": 0.9,
+        "line-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 0.9, 9, 0]
+      }
+    },
+    {
+      "id": "oregon-counties-labels",
+      "type": "symbol",
+      "source": "oregon-counties",
+      "minzoom": 4,
+      "maxzoom": 9,
+      "filter": ["==", ["geometry-type"], "Point"],
+      "layout": {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 8.5, 8, 12],
+        "text-padding": 2
+      },
+      "paint": {
+        "text-color": "#5f5360",
+        "text-halo-color": "#faf9f1",
+        "text-halo-width": 1.2,
+        "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.5, 1, 9, 0]
+      }
+    },
+    {
+      "id": "oregon-cities",
+      "type": "circle",
+      "source": "oregon-overview",
+      "source-layer": "place",
+      "maxzoom": 9,
+      "paint": {
+        "circle-radius": 2.6,
+        "circle-color": "#364d3c",
+        "circle-stroke-color": "#faf9f1",
+        "circle-stroke-width": 1
+      }
+    },
+    {
+      "id": "oregon-city-labels",
+      "type": "symbol",
+      "source": "oregon-overview",
+      "source-layer": "place",
+      "maxzoom": 9,
+      "layout": {
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 8, 14],
+        "symbol-sort-key": ["get", "rank"],
+        "text-anchor": "top",
+        "text-offset": [0, 0.5],
+        "text-padding": 2
+      },
+      "paint": {
+        "text-color": "#364d3c",
+        "text-halo-color": "#faf9f1",
+        "text-halo-width": 1.4
+      }
+    }
+  ]
+}

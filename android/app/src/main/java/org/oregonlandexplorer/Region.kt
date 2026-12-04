@@ -19,11 +19,12 @@ class Region(private val context: Context) {
     }
     val previousPackageIds: Set<String>
     private val localSources=HashMap<Pair<String,String>,String>()
-    val localTileKeys: Set<String> get()=localSources.values.toSet()
+    val localTileKeys: Set<String> get()=localSources.values.toSet() + overview.key
     private fun tileSource(pack: MapPackage,name: String,type: String)=LocalTiles.source(localSources.getValue(pack.id to name),type)
     private val styleTemplate=context.assets.open("outdoor-style.json").bufferedReader().use { it.readText() }
     val legacyPackages: List<MapPackage> get()=parcelPackages.filter { !it.tiled }
     val parcelLayerIds: List<String> get()=listOf("parcel-fill","parcel-line")+parcelPackages.filter { it.tiled }.flatMap { listOf("parcel-fill-${it.id}","parcel-line-${it.id}") }
+    private val overview = OregonOverview(context)
     private val base: MapPackage
     private val bases: List<MapPackage>
     private val countyInfo by lazy {
@@ -138,23 +139,43 @@ class Region(private val context: Context) {
     fun containsAerial(latitude: Double,longitude: Double)=packages.any { it.enabled && it.kind in listOf("aerial","legacy") && it.contains(latitude,longitude) }
     fun style(aerial: Boolean=false): String {
         val style=JSONObject(styleTemplate)
-        style.getJSONObject("sources").put("outdoors",tileSource(base,"basemap.pmtiles","vector"))
-        // Each additional compatible outdoor archive gets its own local source and layers.
-        // Imported packages cannot inject remote styles, URLs, glyphs or executable code.
-        val original=JSONArray(style.getJSONArray("layers").toString())
-        for((index,pack) in bases.filter { it.id!=base.id }.withIndex()) {
-            val source="outdoors-$index"
-            style.getJSONObject("sources").put(source,tileSource(pack,"basemap.pmtiles","vector"))
-            for(i in 0 until original.length()) {
-                val layer=JSONObject(original.getJSONObject(i).toString())
-                if(layer.optString("source")=="outdoors") {
-                    layer.put("source",source).put("id",layer.getString("id")+"-$index")
-                    style.getJSONArray("layers").put(layer)
-                }
+        val sources = style.getJSONObject("sources")
+        val overviewStyle = overview.style(packages)
+        val overviewSources = overviewStyle.getJSONObject("sources")
+        for (id in overviewSources.keys()) sources.put(id, overviewSources.getJSONObject(id))
+
+        val original = style.getJSONArray("layers")
+        val layers = JSONArray()
+        style.put("layers", layers)
+        val overviewLayers = overviewStyle.getJSONArray("layers")
+        fun addOverviewLayers(first: Int, end: Int) {
+            for (i in first until end) layers.put(overviewLayers.getJSONObject(i))
+        }
+        val regionalSources = bases.mapIndexed { index, pack ->
+            val id = if (index == 0) "outdoors" else "outdoors-${index - 1}"
+            id.also { sources.put(it, tileSource(pack, "basemap.pmtiles", "vector")) }
+        }
+        for (i in 0 until original.length()) {
+            val layer = original.getJSONObject(i)
+            // Every land layer sits below the ocean and inland water polygons.
+            when (layer.getString("id")) {
+                "land" -> addOverviewLayers(0, 1)
+                "water" -> addOverviewLayers(1, 3)
+                "streams" -> addOverviewLayers(3, 4)
+                "road-casing" -> addOverviewLayers(4, 5)
+                "road-labels" -> addOverviewLayers(5, overviewLayers.length())
+            }
+            if (layer.optString("source") != "outdoors") {
+                layers.put(layer)
+                continue
+            }
+            for ((index, source) in regionalSources.withIndex()) {
+                val copy = JSONObject(layer.toString()).put("source", source)
+                if (index != 0) copy.put("id", layer.getString("id") + "-${index - 1}")
+                layers.put(copy)
             }
         }
         if(aerial) {
-            val layers=style.getJSONArray("layers")
             for(pack in packages.filter { it.enabled && it.kind in listOf("aerial","legacy") }) {
                 val source="aerial-${pack.id}"
                 style.getJSONObject("sources").put(source,tileSource(pack,"aerial.pmtiles","raster"))
@@ -166,19 +187,19 @@ class Region(private val context: Context) {
             style.getJSONObject("sources").put(source,tileSource(pack,"parcels.pmtiles","vector"))
             val relation = pack.manifest.getString("land_relation")
             val color = publicLandColor(relation)
-            style.getJSONArray("layers").put(JSONObject().put("id","public-land-fill-${pack.id}")
+            layers.put(JSONObject().put("id","public-land-fill-${pack.id}")
                 .put("type","fill").put("source",source).put("source-layer","parcels")
                 .put("paint",JSONObject().put("fill-color",color).put("fill-opacity",if(relation=="administrative") 0 else 0.20)))
-            style.getJSONArray("layers").put(JSONObject().put("id","public-land-line-${pack.id}")
+            layers.put(JSONObject().put("id","public-land-line-${pack.id}")
                 .put("type","line").put("source",source).put("source-layer","boundaries")
                 .put("paint",JSONObject().put("line-color",color).put("line-width",1.2)))
         }
         for(pack in parcelPackages.filter { it.tiled }) {
             val source="parcels-${pack.id}"
             style.getJSONObject("sources").put(source,tileSource(pack,"parcels.pmtiles","vector"))
-            style.getJSONArray("layers").put(JSONObject().put("id","parcel-fill-${pack.id}").put("type","fill").put("source",source).put("source-layer","parcels").put("minzoom",12)
+            layers.put(JSONObject().put("id","parcel-fill-${pack.id}").put("type","fill").put("source",source).put("source-layer","parcels").put("minzoom",12)
                 .put("paint",JSONObject().put("fill-color","#ffb547").put("fill-opacity",0.025)))
-            style.getJSONArray("layers").put(JSONObject().put("id","parcel-line-${pack.id}").put("type","line").put("source",source).put("source-layer","boundaries").put("minzoom",12)
+            layers.put(JSONObject().put("id","parcel-line-${pack.id}").put("type","line").put("source",source).put("source-layer","boundaries").put("minzoom",12)
                 .put("paint",JSONObject().put("line-color","#b27a25").put("line-width",1.1)))
         }
         return style.toString()

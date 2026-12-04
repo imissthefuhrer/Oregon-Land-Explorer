@@ -1,0 +1,150 @@
+package org.oregonlandexplorer
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.os.Debug
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import java.io.File
+import kotlin.math.abs
+import org.json.JSONArray
+import org.junit.Assert.*
+import org.junit.Test
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+
+class MapNavigationTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    @Test fun fitOregonCoastParcelsAndGpsOffline() {
+        assertEquals(14L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
+        assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
+        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "Renderer ready") { it.ready && it.mapReadyMs > 0 }
+            lateinit var parcel: LatLng
+            var coastalDetail = false
+            scenario.onActivity { activity ->
+                val installed = activity.region!!
+                val target = installed.manifest.getJSONObject("selection_test")
+                parcel = LatLng(target.getDouble("latitude"), target.getDouble("longitude"))
+                coastalDetail = installed.packages.any { it.id == "north-coast-outdoors" && it.enabled }
+                assertTrue("Use the portrait emulator", activity.mapView.height > activity.mapView.width)
+            }
+
+            fit(scenario)
+            scenario.onActivity {
+                val map = it.map!!
+                val bounds = map.projection.visibleRegion.latLngBounds
+                assertTrue(bounds.contains(LatLng(OregonOverview.bounds.latitudeNorth, OregonOverview.bounds.longitudeWest)))
+                assertTrue(bounds.contains(LatLng(OregonOverview.bounds.latitudeSouth, OregonOverview.bounds.longitudeEast)))
+                assertTrue(map.queryRenderedFeatures(map.projection.toScreenLocation(LatLng(44.05, -121.30)),
+                    "oregon-county-coverage").isNotEmpty())
+                assertTrue(map.queryRenderedFeatures(map.projection.toScreenLocation(parcel),
+                    *it.region!!.parcelLayerIds.toTypedArray()).isEmpty())
+            }
+
+            val sites = listOf(
+                Triple("Lincoln City", LatLng(44.974, -124.040), LatLng(44.974, -124.008)),
+                Triple("Bayocean", LatLng(45.526, -123.975), LatLng(45.526, -123.955)),
+                Triple("Tillamook Bay coast", LatLng(45.559, -124.005), LatLng(45.457, -123.890)),
+                Triple("Fort Stevens", LatLng(46.180, -124.037), LatLng(46.176, -123.969))
+            )
+            for ((name, wet, dry) in sites) {
+                move(scenario, wet, 15.0)
+                await(scenario, "$name ocean geometry") { it.map!!.renders(wet, "pacific-ocean") }
+                move(scenario, dry, 15.0)
+                // Wait for an ocean-bearing tile at both locations before testing the dry side.
+                var rendered = false
+                scenario.onActivity { activity ->
+                    activity.mapView.addOnDidFinishRenderingMapListener { fully -> if (fully) rendered = true }
+                }
+                await(scenario, "$name dry-side render") { rendered }
+                scenario.onActivity { assertFalse("$name dry site was painted as ocean", it.map!!.renders(dry, "pacific-ocean")) }
+            }
+            for ((name, water) in listOf(
+                "Devils Lake" to LatLng(44.978, -123.989),
+                "Tillamook Bay" to LatLng(45.546, -123.930)
+            )) {
+                move(scenario, water, if (coastalDetail) 14.0 else 9.0)
+                await(scenario, "$name water polygon") { activity ->
+                    val map = activity.map!!
+                    val regionalLayers = map.style!!.layers.map { it.id }.filter { it == "water" || it.startsWith("water-") && !it.startsWith("water-labels") }
+                    map.renders(water, "pacific-ocean", "oregon-water", *regionalLayers.toTypedArray())
+                }
+            }
+
+            move(scenario, parcel, 10.0)
+            scenario.onActivity { assertTrue(it.selectParcel(parcel)) }
+            await(scenario, "Exact parcel selected at inspection zoom") { it.map!!.renders(parcel, "selected-point") }
+            fit(scenario)
+
+            val samples = JSONArray()
+            repeat(12) { cycle ->
+                move(scenario, parcel, 17.0)
+                await(scenario, "Regional parcel boundary") { it.map!!.renders(parcel, *it.region!!.parcelLayerIds.toTypedArray()) }
+                fit(scenario)
+                if (cycle % 3 == 2) samples.put(Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss)
+            }
+            assertTrue("PSS growth across repeated navigation exceeded 64 MiB: $samples",
+                samples.getInt(samples.length() - 1) - samples.getInt(0) < 64 * 1024)
+            File(context.filesDir, "overview-pss-kib.json").writeText(samples.toString())
+
+            scenario.onActivity { activity ->
+                activity.onLocationChanged(Location(LocationManager.GPS_PROVIDER).apply {
+                    latitude = parcel.latitude
+                    longitude = parcel.longitude
+                    accuracy = 6f
+                    elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                })
+            }
+            await(scenario, "GPS dot at statewide zoom") { it.map!!.renders(parcel, "gps-dot") }
+            val gps = device.wait(Until.findObject(By.text("GPS")), 5000)
+            assertNotNull("GPS control", gps)
+            gps!!.click()
+            await(scenario, "GPS recenters from Oregon to the parcel") {
+                val camera = it.map!!.cameraPosition
+                val target = camera.target ?: return@await false
+                camera.zoom > 16.9 && abs(target.latitude - parcel.latitude) < 0.0001 &&
+                    abs(target.longitude - parcel.longitude) < 0.0001
+            }
+            assertNull(LocalTiles.lastError)
+        }
+    }
+
+    private fun MapLibreMap.renders(point: LatLng, vararg layers: String): Boolean =
+        queryRenderedFeatures(projection.toScreenLocation(point), *layers).isNotEmpty()
+
+    private fun move(scenario: ActivityScenario<MainActivity>, point: LatLng, zoom: Double) {
+        scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom)) }
+    }
+
+    private fun fit(scenario: ActivityScenario<MainActivity>) {
+        val button = device.wait(Until.findObject(By.text("Fit Oregon")), 5000)
+        assertNotNull("Fit Oregon control", button)
+        button!!.click()
+        await(scenario, "Statewide zoom and county geometry") {
+            val map = it.map!!
+            map.cameraPosition.zoom < 6.0 && map.renders(LatLng(44.05, -121.30), "oregon-county-coverage")
+        }
+    }
+
+    private fun await(scenario: ActivityScenario<MainActivity>, message: String, check: (MainActivity) -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + 20000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            var passed = false
+            scenario.onActivity { passed = check(it) }
+            if (passed) return
+            Thread.sleep(125)
+        }
+        fail(message)
+    }
+}
