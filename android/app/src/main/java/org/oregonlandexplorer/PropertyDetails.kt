@@ -31,24 +31,88 @@ private const val ODF = "oregon department of forestry"
 private const val BLM = "bureau of land management"
 private const val USFS = "usda forest service"
 
-internal fun ownerIdentity(name: String): String = when (val n = normalized(name)) {
-    "blm", "us bureau of land management", "usdi bureau of land management",
-    "usdi bureau of land management oc lands", "us bureau of land management oc lands",
-    "us bureau of land management o c lands", "united states bureau of land management",
-    "u s bureau of land management" -> BLM
-    "usfs", "us forest service", "u s forest service", "united states forest service",
-    "us dept of agriculture forest service", "us department of agriculture forest service" -> USFS
-    "oprd", "parks and recreation dept", "parks and recreation department", "oregon parks and rec",
-    "state of oregon parks and rec", "state of oregon parks and recreation",
-    "state of oregon parks and recreation department", "state of oregon parks and recreation dept",
-    "oregon parks and recreation dept", "oregon state parks", "oregon state parks and recreation department" -> OPRD
-    "odsl", "dsl", "dept of state lands", "state of oregon department of state lands" -> "oregon department of state lands"
-    "odf", "dept of forestry", "oregon board of forestry", "state of oregon department of forestry" -> ODF
-    "oregon state of" -> "state of oregon"
-    "odot", "dept of transportation", "state of oregon department of transportation" -> "oregon department of transportation"
-    "odfw", "dept of fish and wildlife", "state of oregon department of fish and wildlife" -> "oregon department of fish and wildlife"
-    "usa", "u s a", "united states of america" -> "united states"
-    else -> n
+private val agencyWords = Regex("""(dept|rec|recre|admin|adm)""")
+private val oregonPrefix = Regex("""^(?:state of (?:oregon|or)|oregon state of|oregon state|oregon|or) """)
+private val federalPrefix = Regex("""^(?:united states(?: of america)?|u s(?: a| d i)?|usa|usdi|us) """)
+
+private val oregonAgencyAliases = buildMap {
+    fun agency(canonical: String, vararg aliases: String) {
+        aliases.forEach { put(it, canonical) }
+    }
+    agency(OPRD, "oprd", "o p r d", "parks and recreation department", "parks and recreation",
+        "department of parks and recreation", "state parks", "parks and recreation departmentv",
+        "parks and recreation department attn real estate services", "parks and recreation beaver island",
+        "parks and recreation eldridge bar", "parks and recreation mcclain is")
+    agency(ODF, "odf", "o d f", "department of forestry", "forestry department", "board of forestry",
+        "board of fore", "forestry", "forestry oregon state forestry department")
+    agency("oregon department of fish and wildlife", "odfw", "o d f w", "department of fish and wildlife",
+        "department fish and wildlife", "department of fish", "oreogn department of fish and wildlife",
+        "odfw attn realty", "odfw c o realty")
+    agency("oregon department of state lands", "odsl", "o d s l", "dsl", "d s l",
+        "department of state lands", "division of state lands", "div of state lands")
+    agency("oregon department of transportation", "odot", "o d o t", "department of transportation",
+        "oregon state department of transportation", "state highway", "hwy",
+        "odot region 2 hdqtrs", "odot attn right of way section")
+    agency("oregon department of administrative services", "das", "department of administrative services",
+        "department of administration services")
+    agency("oregon department of aviation", "department of aviation", "aviation", "board of aeronautics")
+    agency("oregon department of corrections", "department of corrections", "corrections")
+    agency("oregon department of energy", "odoe")
+    agency("oregon military department", "military department", "department of military")
+    agency("oregon water resources department", "water resources department", "water resources")
+}
+
+private val federalAgencyAliases = buildMap {
+    fun agency(canonical: String, vararg aliases: String) {
+        aliases.forEach { put(it, canonical) }
+    }
+    agency(BLM, "blm", "b l m", "bureau of land management", "bureau of land management oc lands",
+        "bureau of land management o c lands", "bureau of land management o and c lands",
+        "bureau of land management yaquina head field office", "department of interior blm",
+        "department of interior and bureau of land management")
+    agency(USFS, "usfs", "u s f s", "forest service", "usda forest service", "u s d a forest service",
+        "department of agriculture forest service", "willamette national forest", "mt hood national forest")
+    agency("us fish and wildlife service", "fws", "f w s", "usfws", "u s f w s", "fish and wildlife service")
+    agency("us bureau of reclamation", "usbr", "u s b r", "bureau of reclamation")
+    agency("us army corps of engineers", "usace", "u s a c e", "army corps of engineers")
+    agency("us national park service", "nps", "n p s", "national park service")
+    agency("us general services administration", "gsa", "g s a", "general services administration")
+    agency("us coast guard", "coast guard", "us coast guard", "cg", "c g", "us coast guard district 13")
+    agency("bonneville power administration", "bpa", "b p a", "bonneville power administration")
+    agency("federal aviation administration", "faa", "f a a", "federal aviation administration")
+    agency("us department of defense", "dod", "d o d", "department of defense")
+}
+
+private val municipalOwnerAliases = listOf("astoria", "cannon beach", "gearhart", "nehalem", "seaside",
+    "warrenton", "wheeler").associate { "$it city of" to "city of $it" } + ("butte falls town of" to "town of butte falls")
+
+internal fun ownerIdentity(name: String): String {
+    val original = normalized(name)
+    // Apply abbreviations and jurisdiction prefixes only during exact agency
+    // lookup. Keep unrecognized names, trusts and joint owners distinct.
+    val candidate = agencyWords.replace(original) {
+        when (it.value) {
+            "dept" -> "department"
+            "rec", "recre" -> "recreation"
+            else -> "administration"
+        }
+    }
+    val stateAgency = oregonPrefix.replaceFirst(candidate, "")
+    val federalAgency = federalPrefix.replaceFirst(candidate, "")
+    val county = original.removePrefix("county of ").removeSuffix(" county of")
+    return oregonAgencyAliases[stateAgency] ?: federalAgencyAliases[federalAgency]
+        ?: municipalOwnerAliases[original]
+        ?: when {
+            county != original && county in counties -> "$county county"
+            original == "oregon state parks" -> OPRD
+            original == "oregon state of" -> "state of oregon"
+            stateAgency != candidate && stateAgency == "department of energy" -> "oregon department of energy"
+            original in setOf("usa", "u s a", "united states of america") -> "united states"
+            original == "usda" || original == "u s d a" || federalAgency != candidate &&
+                federalAgency == "department of agriculture" -> "us department of agriculture"
+            federalAgency != candidate && federalAgency == "department of energy" -> "us department of energy"
+            else -> original
+        }
 }
 
 private val privateEntity = Regex(""" (llc|llp|inc|incorporated|corp|corporation|ltd)$""")
@@ -60,8 +124,9 @@ private val publicOwners = setOf(
     "oregon parks and recreation department", "oregon state land board", "state land board",
     "oregon department of forestry",
     "oregon state university", "university of oregon", "portland state university",
-    "bonneville power administration", "federal aviation administration", "port of portland"
-)
+    "bonneville power administration", "federal aviation administration", "port of portland",
+    "us department of agriculture", "us department of energy"
+) + oregonAgencyAliases.values + federalAgencyAliases.values
 private val counties = (1..71 step 2).mapNotNull { OregonCounty.name("41" + it.toString().padStart(3, '0')) }
     .map { normalized(it) }.toSet()
 

@@ -83,6 +83,61 @@ class OwnershipSelectionRegressionTest {
         assertTrue(PropertyDetails(assessor, listOf(state)).discrepancy)
     }
 
+    @Test fun auditedAgencyAliasesKeepOriginalNamesAndAgreeAcrossCountyFormats() {
+        val cases = listOf(
+            Triple("41041", "STATE OF OREGON PARKS & REC DEPT", "Oregon Parks and Recreation Department"),
+            Triple("41007", "Oregon State Dept of Parks & Recreation", "O.P.R.D."),
+            Triple("41057", "OREGON, STATE OF PARKS & RECRE", "Parks & Recreation Dept."),
+            Triple("41047", "STATE OF OREGON-PARKS & REC BEAVER ISLAND", "Oregon State Parks"),
+            Triple("41007", "Oregon State Board Of Forestry", "O.D.F."),
+            Triple("41041", "STATE OF OREGON/DEPT OF FORESTRY", "Oregon Department of Forestry"),
+            Triple("41041", "UNITED STATES OF AMERICA/BUREAU OF LAND MANAGEMENT YAQUINA HEAD FIELD OFFICE", "BLM"),
+            Triple("41047", "U.S.D.I. Bureau of Land Management O&C Lands", "Bureau of Land Management"),
+            Triple("41047", "UNITED STATES OF AMERICA WILLAMETTE NATIONAL FOREST", "U.S.F.S."),
+            Triple("41047", "U.S. DEPT OF AGRICULTURE FOREST SERVICE", "USDA Forest Service"),
+            Triple("41047", "STATE OF OREGON-ODFW ATTN REALTY", "Dept. of Fish & Wildlife"),
+            Triple("41047", "STATE OF OREGON-DSL", "Dept. of State Lands"),
+            Triple("41047", "STATE OF OREGON-ODOT", "Dept. of Transportation"),
+            Triple("41041", "UNITED STATES OF AMERICA FISH & WILDLIFE SERVICE", "FWS"),
+            Triple("41041", "UNITED STATES OF AMERICA BONNEVILLE POWER ADM", "BPA"),
+            Triple("41041", "UNITED STATES OF AMERICA ARMY CORPS OF ENGINEERS", "USACE"),
+            Triple("41007", "Federal Aviation Admin", "FAA"),
+            Triple("41005", "Clackamas County", "County of Clackamas"),
+            Triple("41007", "Astoria City Of", "City of Astoria")
+        )
+        for ((county, assessorName, agencyName) in cases) {
+            val assessor = Feature.fromGeometry(null).apply {
+                addStringProperty("OWNERNAME", assessorName)
+                addStringProperty("parcel_key", "$county:fixture:1")
+            }
+            val agency = land("alias", "fixture", "surface-ownership", agencyName)
+            val details = PropertyDetails(assessor, listOf(agency))
+            assertFalse("$assessorName and $agencyName should agree", details.discrepancy)
+            assertEquals(Ownership.PUBLIC, details.parcelOwnership)
+            assertEquals(Ownership.PUBLIC, details.pointOwnership)
+            assertEquals(assessorName, details.assessorOwner)
+            assertEquals(agencyName, details.pointOwners.single().name)
+        }
+    }
+
+    @Test fun relatedAgenciesAndJointOwnersStillDisagree() {
+        for ((assessorName, agencyName) in listOf(
+            "STATE OF OREGON PARKS & REC DEPT" to "Oregon Department of Forestry",
+            "STATE OF OREGON" to "OPRD",
+            "US Department of Agriculture" to "US Forest Service",
+            "US Department of Energy" to "Oregon Dept. of Energy",
+            "US Bureau of Reclamation" to "BLM",
+            "ODFODSL" to "ODF",
+            "Oregon Parks & Recreation Department LLC" to "OPRD",
+            "OPRD & Example Owner" to "OPRD",
+            "City of Astoria Urban Renewal Agency" to "City of Astoria"
+        )) {
+            val assessor = Feature.fromGeometry(null).apply { addStringProperty("OWNERNAME", assessorName) }
+            val agency = land("different", "fixture", "surface-ownership", agencyName)
+            assertTrue("$assessorName and $agencyName should differ", PropertyDetails(assessor, listOf(agency)).discrepancy)
+        }
+    }
+
     @Test fun rendersOneTapMarkerAndKeepsPolygonInItsOwnSource() {
         val installed = Region(context)
         val target = installed.manifest.getJSONObject("selection_test")

@@ -28,4 +28,4 @@ classes+=,org.oregonlandexplorer.ParcelDatabaseTest#willametteMissionReconcilesO
 classes+=,org.oregonlandexplorer.ParcelDatabaseTest#overlapUsesNewestExactGeometryAndRollbackRetainsUpdateWatermark
 adb shell am instrument -w -r -e class "$classes" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
     tee output/ownership-selection-tests.txt
-grep -Eq '^OK \(6 tests\)' output/ownership-selection-tests.txt
+grep -Fx "OK (${OLE_EXPECTED_TESTS:-6} tests)" output/ownership-selection-tests.txt
