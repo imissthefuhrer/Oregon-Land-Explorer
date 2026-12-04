@@ -31,7 +31,7 @@ private const val ODF = "oregon department of forestry"
 private const val BLM = "bureau of land management"
 private const val USFS = "usda forest service"
 
-private val agencyWords = Regex("""(dept|rec|recre|admin|adm)""")
+private val agencyWords = Regex("""\b(dept|rec|recre|admin|adm)\b""")
 private val oregonPrefix = Regex("""^(?:state of (?:oregon|or)|oregon state of|oregon state|oregon|or) """)
 private val federalPrefix = Regex("""^(?:united states(?: of america)?|u s(?: a| d i)?|usa|usdi|us) """)
 
@@ -100,7 +100,7 @@ internal fun ownerIdentity(name: String): String {
     val stateAgency = oregonPrefix.replaceFirst(candidate, "")
     val federalAgency = federalPrefix.replaceFirst(candidate, "")
     val county = original.removePrefix("county of ").removeSuffix(" county of")
-    return oregonAgencyAliases[stateAgency] ?: federalAgencyAliases[federalAgency]
+    return oregonAgencyAliases[stateAgency] ?: federalAgencyAliases[candidate] ?: federalAgencyAliases[federalAgency]
         ?: municipalOwnerAliases[original]
         ?: when {
             county != original && county in counties -> "$county county"
