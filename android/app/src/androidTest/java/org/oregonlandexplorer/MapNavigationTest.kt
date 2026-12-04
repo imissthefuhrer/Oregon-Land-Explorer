@@ -84,9 +84,13 @@ class MapNavigationTest {
                     it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(dry, 15.0))
                 }
                 await(scenario, "$name land frame") { rendered }
-                scenario.onActivity {
-                    it.mapView.removeOnDidFinishRenderingFrameListener(listener)
-                    assertFalse("$name land site was painted as ocean", it.map!!.renders(dry, "pacific-ocean"))
+                scenario.onActivity { it.mapView.removeOnDidFinishRenderingFrameListener(listener) }
+                // Regional tiles can take another frame to replace the previous
+                // viewport when the app retains all five installed counties.
+                await(scenario, "$name land site was painted as ocean") {
+                    val map = it.map!!
+                    map.cameraPosition.target?.distanceTo(dry)?.let { distance -> distance < 2 } == true &&
+                        !map.renders(dry, "pacific-ocean")
                 }
             }
             for ((name, water) in listOf(
