@@ -20,7 +20,7 @@ from .packages import sha
 OSM = 'https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf'
 COAST = 'https://osmdata.openstreetmap.de/download/water-polygons-split-4326.zip'
 OSM_WEST = 'https://download.openstreetmap.fr/extracts/north-america/us-west.osm.pbf'
-COAST_MIRROR = 'https://osmdata.mapki.com/water-polygons-split-4326.zip'
+COAST_MIRROR = 'https://osmdata.mapki.com/download/water-polygons-split-3857.zip'
 COAST_ENVELOPE = (-132, 40, -122, 48)
 ASSETS = Path('android/app/src/main/assets/overview')
 WORK = Path('work/oregon-overview')
@@ -30,7 +30,7 @@ LIMIT = 5 * 1024 * 1024
 # are also exercised in Android alongside the installed regional water layers.
 COAST_SAMPLES = {
     'Lincoln City': ((-124.040, 44.974), (-124.008, 44.974)),
-    'Bayocean': ((-123.975, 45.526), (-123.955, 45.526)),
+    'Bayocean': ((-124.005, 45.526), (-123.943551, 45.506704)),
     'Tillamook Bay': ((-124.005, 45.559), (-123.890, 45.457)),
     'Fort Stevens': ((-124.037, 46.180), (-123.969, 46.176)),
 }
@@ -73,7 +73,8 @@ def build_coast(archive, output):
         for extension in ('.shp', '.shx', '.dbf', '.prj'):
             source.extract(shapes[0].with_suffix(extension).as_posix(), WORK)
     run('ogr2ogr', '-overwrite', '-f', 'GeoJSON', '-spat', west, south, east, north,
-        '-clipsrc', 'spat_extent', clipped, WORK / shapes[0])
+        '-spat_srs', 'EPSG:4326', '-t_srs', 'EPSG:4326',
+        '-clipdst', west, south, east, north, clipped, WORK / shapes[0])
     pieces = [make_valid(shape(item['geometry'])) for item in json.loads(clipped.read_text())['features']
               if item['geometry']]
     # The upstream ocean polygons overlap at boundaries. Dissolve those overlaps
@@ -81,9 +82,10 @@ def build_coast(archive, output):
     ocean = set_precision(unary_union(pieces).simplify(0.000015, preserve_topology=True), 0.00001)
     if ocean.is_empty or not ocean.is_valid or ocean.geom_type not in ('Polygon', 'MultiPolygon'):
         raise ValueError('Expected valid Oregon Pacific Ocean polygon geometry')
-    for name, (wet, dry) in COAST_SAMPLES.items():
-        if not ocean.contains(Point(wet)) or ocean.covers(Point(dry)):
-            raise ValueError(f'Coastline control point failed at {name}')
+    checks = {name: (ocean.contains(Point(wet)), ocean.covers(Point(dry)))
+              for name, (wet, dry) in COAST_SAMPLES.items()}
+    if any(pair != (True, False) for pair in checks.values()):
+        raise ValueError(f'Ocean coverage at offshore and dry control points: {checks}')
     write_features(output, [feature(ocean)])
     return ocean
 

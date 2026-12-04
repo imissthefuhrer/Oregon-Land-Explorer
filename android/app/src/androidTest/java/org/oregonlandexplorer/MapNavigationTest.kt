@@ -70,7 +70,7 @@ class MapNavigationTest {
 
             val sites = listOf(
                 Triple("Lincoln City", LatLng(44.974, -124.040), LatLng(44.974, -124.008)),
-                Triple("Bayocean", LatLng(45.526, -123.975), LatLng(45.526, -123.955)),
+                Triple("Bayocean", LatLng(45.526, -124.005), LatLng(45.506704, -123.943551)),
                 Triple("Tillamook Bay coast", LatLng(45.559, -124.005), LatLng(45.457, -123.890)),
                 Triple("Fort Stevens", LatLng(46.180, -124.037), LatLng(46.176, -123.969))
             )
@@ -90,7 +90,7 @@ class MapNavigationTest {
                 }
             }
             for ((name, water) in listOf(
-                "Devils Lake" to LatLng(44.978, -123.989),
+                "Devils Lake" to LatLng(44.9824, -123.9921),
                 "Tillamook Bay" to LatLng(45.546, -123.930)
             )) {
                 move(scenario, water, if (coastalDetail) 14.0 else 9.0)

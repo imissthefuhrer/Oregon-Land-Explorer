@@ -42,6 +42,16 @@ jobs:
           path: |
             android/app/src/main/assets/overview/
             output/overview-validation.json
+      - uses: actions/cache/restore@v4
+        if: steps.overview.outputs.cache-hit != 'true'
+        id: bulk
+        with:
+          key: ole-bulk-overview-v093
+          path: |
+            work/oregon-overview/oregon.osm.pbf
+            work/oregon-overview/oregon-mirror.osm.pbf
+            work/oregon-overview/water-polygons-split-4326.zip
+            work/oregon-overview/water-polygons-mirror.zip
       - name: Build the bundled overview and coast assets
         if: steps.overview.outputs.cache-hit != 'true'
         run: |
@@ -52,6 +62,15 @@ jobs:
           make -C work/tilemaker -j2
           sudo make -C work/tilemaker install
           python -m pipeline.oregon_overview
+      - uses: actions/cache/save@v4
+        if: always() && steps.bulk.outputs.cache-primary-key != '' && steps.bulk.outputs.cache-hit != 'true'
+        with:
+          key: ${{ steps.bulk.outputs.cache-primary-key }}
+          path: |
+            work/oregon-overview/oregon.osm.pbf
+            work/oregon-overview/oregon-mirror.osm.pbf
+            work/oregon-overview/water-polygons-split-4326.zip
+            work/oregon-overview/water-polygons-mirror.zip
       - uses: actions/cache/save@v4
         if: steps.overview.outputs.cache-hit != 'true'
         with:
