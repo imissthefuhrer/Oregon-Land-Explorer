@@ -19,8 +19,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
-import org.maplibre.android.maps.MapView
 
 class MapNavigationTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -60,8 +60,8 @@ class MapNavigationTest {
             scenario.onActivity {
                 val map = it.map!!
                 val bounds = map.projection.visibleRegion.latLngBounds
-                assertTrue(bounds.contains(LatLng(OregonOverview.bounds.latitudeNorth, OregonOverview.bounds.longitudeWest)))
-                assertTrue(bounds.contains(LatLng(OregonOverview.bounds.latitudeSouth, OregonOverview.bounds.longitudeEast)))
+                assertTrue(bounds.contains(oregonNorthwest))
+                assertTrue(bounds.contains(oregonSoutheast))
                 assertTrue(map.queryRenderedFeatures(map.projection.toScreenLocation(LatLng(44.05, -121.30)),
                     "oregon-county-coverage").isNotEmpty())
                 assertTrue(map.queryRenderedFeatures(map.projection.toScreenLocation(parcel),
@@ -77,15 +77,15 @@ class MapNavigationTest {
             for ((name, wet, dry) in sites) {
                 move(scenario, wet, 15.0)
                 await(scenario, "$name ocean geometry") { it.map!!.renders(wet, "pacific-ocean") }
-                var rendered = false
-                val listener = MapView.OnDidFinishRenderingMapListener { fully -> if (fully) rendered = true }
-                scenario.onActivity { activity ->
-                    activity.mapView.addOnDidFinishRenderingMapListener(listener)
-                    activity.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(dry, 15.0))
-                }
-                await(scenario, "$name dry-side render") { rendered }
+                val coast = LatLngBounds.Builder().include(wet).include(dry).build()
                 scenario.onActivity {
-                    it.mapView.removeOnDidFinishRenderingMapListener(listener)
+                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngBounds(coast, 0.0, 0.0, 60))
+                }
+                await(scenario, "$name ocean and land in one view") {
+                    val map = it.map!!
+                    map.projection.visibleRegion.latLngBounds.contains(dry) && map.renders(wet, "pacific-ocean")
+                }
+                scenario.onActivity {
                     assertFalse("$name dry site was painted as ocean", it.map!!.renders(dry, "pacific-ocean"))
                 }
             }
@@ -146,13 +146,18 @@ class MapNavigationTest {
         scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom)) }
     }
 
+    private val oregonNorthwest = LatLng(OregonOverview.bounds.latitudeNorth, OregonOverview.bounds.longitudeWest)
+    private val oregonSoutheast = LatLng(OregonOverview.bounds.latitudeSouth, OregonOverview.bounds.longitudeEast)
+
     private fun fit(scenario: ActivityScenario<MainActivity>) {
         val button = device.wait(Until.findObject(By.text("Fit Oregon")), 5000)
         assertNotNull("Fit Oregon control", button)
         button!!.click()
         await(scenario, "Statewide zoom and county geometry") {
             val map = it.map!!
-            map.cameraPosition.zoom < 6.0 && map.renders(LatLng(44.05, -121.30), "oregon-county-coverage")
+            val bounds = map.projection.visibleRegion.latLngBounds
+            map.cameraPosition.zoom < 6.0 && bounds.contains(oregonNorthwest) && bounds.contains(oregonSoutheast) &&
+                map.renders(LatLng(44.05, -121.30), "oregon-county-coverage")
         }
     }
 

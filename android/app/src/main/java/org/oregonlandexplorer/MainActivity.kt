@@ -185,8 +185,14 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val camera=map?.cameraPosition
         map?.setStyle(Style.Builder().fromJson(installed.style(aerialVisible))) { style ->
             style.addSource(GeoJsonSource("parcels", FeatureCollection.fromFeatures(arrayOf<Feature>())))
-            style.addLayer(FillLayer("parcel-fill", "parcels").withProperties(fillColor("#ffb547"), fillOpacity(0.025f)))
-            style.addLayer(LineLayer("parcel-line", "parcels").withProperties(lineColor("#b27a25"), lineWidth(1.1f)))
+            style.addLayer(FillLayer("parcel-fill", "parcels").apply {
+                minZoom = LEGACY_PARCEL_ZOOM
+                setProperties(fillColor("#ffb547"), fillOpacity(0.025f))
+            })
+            style.addLayer(LineLayer("parcel-line", "parcels").apply {
+                minZoom = LEGACY_PARCEL_ZOOM
+                setProperties(lineColor("#b27a25"), lineWidth(1.1f))
+            })
             style.addSource(GeoJsonSource("selection", EMPTY_SELECTION, GeoJsonOptions().withTolerance(0f)))
             style.addLayer(FillLayer("selected-fill", "selection").withProperties(fillColor(SELECTION_COLOR), fillOpacity(0.27f)))
             style.addLayer(LineLayer("selected-halo", "selection").withProperties(
@@ -264,7 +270,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val generation=++viewportGeneration
         val bounds=map?.projection?.visibleRegion?.latLngBounds ?: return
         val empty=FeatureCollection.fromFeatures(arrayOf<Feature>())
-        if(!parcelVisible || (map?.cameraPosition?.zoom ?: 0.0)<14.0) {
+        if(!parcelVisible || (map?.cameraPosition?.zoom ?: 0.0)<LEGACY_PARCEL_ZOOM) {
             map?.style?.getSourceAs<GeoJsonSource>("parcels")?.setGeoJson(empty)
             return
         }
@@ -643,6 +649,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         // Native prefetch is a zoom delta, not a geographic ring. Zero avoids an
         // extra lower-zoom tile pyramid on low-memory phones. Tune only with evidence.
         const val PARCEL_PREFETCH_ZOOM_DELTA=0
+        private const val LEGACY_PARCEL_ZOOM = 14f
         const val LEGACY_PREFETCH_MARGIN=0.10
     }
     override fun onLowMemory() { super.onLowMemory(); if(rendererResumed && tilePolicyApplied && !destroyed) mapView.onLowMemory();LocalTiles.trim() }
