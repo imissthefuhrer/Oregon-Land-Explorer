@@ -122,11 +122,11 @@ object ParcelDatabase {
     }
 
     fun hits(pack: MapPackage, lat: Double, lon: Double): List<Feature> = buildList {
-        visitHits(pack, lat, lon) { key, properties, geometry -> add(feature(key, properties, geometry)) }
+        visitHits(pack, lat, lon) { key, properties, geometry, _ -> add(feature(key, properties, geometry)) }
     }
 
     /** Visit exact hits one at a time so agency evidence can retain attributes without geometry. */
-    fun visitHits(pack: MapPackage, lat: Double, lon: Double, hit: (String, String, String) -> Unit) = open(pack.parcelFile).use { db ->
+    fun visitHits(pack: MapPackage, lat: Double, lon: Double, hit: (String, String, String, JSONObject) -> Unit) = open(pack.parcelFile).use { db ->
         val args = arrayOf(cell(lon).toString(), cell(lat).toString(), lon.toString(),
             lon.toString(), lat.toString(), lat.toString())
         db.rawQuery("SELECT $COLUMNS" + SPATIAL + " LIMIT 257", args).use { rows ->
@@ -136,8 +136,9 @@ object ParcelDatabase {
                 val geometry = readGeometry(db,rows)
                 bytes += geometry.length
                 require(++candidates <= 256 && bytes <= MAX_GEOMETRY) { "Public-land detail exceeds the lookup budget" }
-                if(containsGeometry(JSONObject(geometry),lat,lon)) {
-                    hit(rows.getString(0), rows.getString(1), geometry)
+                val boundary = JSONObject(geometry)
+                if(containsGeometry(boundary,lat,lon)) {
+                    hit(rows.getString(0), rows.getString(1), geometry, boundary)
                 }
             }
         }

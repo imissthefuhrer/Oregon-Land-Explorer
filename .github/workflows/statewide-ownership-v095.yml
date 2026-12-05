@@ -60,6 +60,7 @@ jobs:
           test -n "$OLE_SIGNING_KEY"
           export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
           printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
+          java pipeline/ownership/SignRules.java android/app/src/main/assets/ownership-rules.tsv 17 output/ownership-v095.olerules
           gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify package identity, version, bundled maps and signature
         run: |
@@ -101,7 +102,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu host -feature -Vulkan -noaudio -no-boot-anim -camera-back none
-          script: OLE_EXPECTED_TESTS=9 bash scripts/test-ownership-selection-v092.sh
+          script: OLE_EXPECTED_TESTS=10 OLE_RULE_UPDATE=output/ownership-v095.olerules bash scripts/test-ownership-selection-v092.sh
       - name: Stage the verified phone APK
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk output/Oregon-Land-Explorer-v0.9.5.apk
@@ -116,6 +117,7 @@ jobs:
             output/app-version.txt
             output/signing-certificates.txt
             output/ownership-selection-tests.txt
+            output/ownership-v095.olerules
           if-no-files-found: error
           retention-days: 90
       - uses: actions/upload-artifact@v4

@@ -128,6 +128,11 @@ def ingest(archive, packages, directory):
     path = directory / (key + "-" + name)
     with archive.open(name) as source, path.open("wb") as target:
         shutil.copyfileobj(source, target)
+    expected = manifest.get("sha256", {}).get(name)
+    if expected:
+        with path.open("rb") as payload_file:
+            if hashlib.file_digest(payload_file, "sha256").hexdigest() != expected:
+                raise ValueError(f"Payload checksum mismatch: {key}")
     packages[key] = manifest, path
 
 
@@ -293,8 +298,22 @@ class Report:
                                     left.old_kind, right.old_kind, interior, status, reason])
 
 
+def verify_release_rules(bridge):
+    cases = [
+        (Claim("CITY OF ENTERPRISE"), Claim("ENTERPRISE CITY OF"), True, ("NAMING", "SAME_CANONICAL_ENTITY")),
+        (Claim("United States"), Claim("National Park Service"), True, ("COMPATIBLE", "PRINCIPAL_AND_AGENCY")),
+        (Claim("OREGON STATE OF"), Claim("US GOVERNMENT"), True, ("CONTRADICTION", "DIFFERENT_PRINCIPALS")),
+        (Claim("United States"), Claim("ODF", "MANAGEMENT"), True, ("INSUFFICIENT", "NO_COMPARABLE_TITLE")),
+        (Claim("OREGON STATE OF"), Claim("US GOVERNMENT"), False, ("INSUFFICIENT", "BOUNDARY_SCOPE")),
+    ]
+    for first, second, interior, expected in cases:
+        if bridge.compare(first, second, interior) != expected:
+            raise ValueError("Ownership configuration failed the county release checks")
+
+
 def audit(archives, output, rules=RULES, review=None, required_counties=()):
     with TemporaryDirectory(prefix="ole-ownership-audit-") as directory, resolver(rules) as bridge:
+        verify_release_rules(bridge)
         packages = collect(archives, Path(directory))
         if not LAYERS.issubset(packages):
             raise ValueError(f"Missing statewide layers: {', '.join(sorted(LAYERS - packages.keys()))}")

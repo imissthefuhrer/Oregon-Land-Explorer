@@ -26,6 +26,10 @@ test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
 classes=org.oregonlandexplorer.OwnershipSelectionRegressionTest
 classes+=,org.oregonlandexplorer.ParcelDatabaseTest#willametteMissionReconcilesOlderLotAndPreservesDistinctOverlaps
 classes+=,org.oregonlandexplorer.ParcelDatabaseTest#overlapUsesNewestExactGeometryAndRollbackRetainsUpdateWatermark
+if [[ -n "${OLE_RULE_UPDATE:-}" ]]; then
+    adb shell -T "run-as $pkg sh -c 'cat > files/acceptance.olerules'" < "$OLE_RULE_UPDATE"
+    classes+=,org.oregonlandexplorer.SignedOwnershipRulesTest
+fi
 adb shell am instrument -w -r -e class "$classes" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
     tee output/ownership-selection-tests.txt
 grep -Fx "OK (${OLE_EXPECTED_TESTS:-6} tests)" output/ownership-selection-tests.txt

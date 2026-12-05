@@ -234,6 +234,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
                 // Shading is a display preference. Enabled evidence still informs a parcel lookup.
                 val land = if(inspectLand || features.isNotEmpty()) installed.publicLandAt(point.latitude,point.longitude) else emptyList()
+                val parcelInterior = if (land.any { it.title.name != null }) features.map {
+                    ParcelDatabase.interior(org.json.JSONObject(it.geometry()!!.toJson()), point.latitude, point.longitude)
+                } else emptyList()
                 val firstLandGeometry = if (features.isEmpty()) land.firstOrNull()?.let {
                     ParcelDatabase.geometry(it.pack, it.key)
                 } else null
@@ -251,10 +254,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
                             }.toTypedArray()) { _, index ->
                                 if (generation == parcelGeneration) {
                                     val selected = features[index]
-                                    showSelection(point, selected.geometry()!!, selected, land)
+                                    showSelection(point, selected.geometry()!!, selected, land, parcelInterior = parcelInterior.getOrElse(index) { true })
                                 }
                             }.show()
-                        else -> showSelection(point, features.first().geometry()!!, features.first(), land)
+                        else -> showSelection(point, features.first().geometry()!!, features.first(), land,
+                            parcelInterior = parcelInterior.firstOrNull() ?: true)
                     }
                 }
             } catch(error: Exception) {
@@ -328,7 +332,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun showSelection(
         point: LatLng, geometry: org.maplibre.geojson.Geometry?, parcel: Feature? = null,
-        land: List<PublicLandHit>, selectedLand: PublicLandHit? = null
+        land: List<PublicLandHit>, selectedLand: PublicLandHit? = null, parcelInterior: Boolean = true
     ) {
         val currentMap = map ?: return
         currentMap.style?.let { style ->
@@ -348,8 +352,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }.show()
             }
         }) else null
-        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point), RecreationEvidence.destination(point),
-            parcel?.let { ParcelDatabase.interior(org.json.JSONObject(it.geometry()!!.toJson()), point.latitude, point.longitude) } ?: true), choose)
+        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point), RecreationEvidence.destination(point), parcelInterior), choose)
         selectionBack.isEnabled = true
 
         // Keep a tap near the bottom of the screen above the expanded sheet.
@@ -551,10 +554,19 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private fun importDocuments(uris: List<Uri>) {
         reloadPackages {
             val store=region?.store ?: PackageStore(this)
-            var completed=0;var packageCount=0;val failures=mutableListOf<String>()
+            var completed=0;var packageCount=0;var ruleUpdates=0;val failures=mutableListOf<String>()
             for(uri in uris) {
                 try {
-                    contentResolver.openInputStream(uri)?.use { input -> packageCount+=store.importDownload(input) { message -> runOnUiThread { if(!destroyed) status.text=message } } } ?: error("Cannot open selected document")
+                    val fileName = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        if (fileName?.endsWith(".olerules", ignoreCase = true) == true) {
+                            OwnershipRules.install(this, input)
+                            ruleUpdates++
+                        } else {
+                            packageCount += store.importDownload(input) { message -> runOnUiThread { if (!destroyed) status.text = message } }
+                        }
+                    } ?: error("Cannot open selected document")
                     completed++
                 } catch(e: SecurityException) { failures.add("Android denied file access. Download the ZIP fully and choose it again from Files > Downloads.") }
                 catch(e: Exception) { failures.add("${uri.lastPathSegment}: ${e.message}") }
@@ -563,7 +575,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val hasOwners=store.installed().any { it.kind=="owners" }
             runOnUiThread { if(!destroyed) {
                 if(uris.size>1 || packageCount>1 || failures.isNotEmpty() || hasOwners) sheet("Import results","$completed of ${uris.size} files imported · $packageCount map packages installed.\n$summary\n${failures.joinToString("\n")}\nA failed complete county ZIP leaves the previous installation intact. Region > Enable all county maps activates installed regions.")
-                else Toast.makeText(this,"Package validated and installed",Toast.LENGTH_LONG).show()
+                else Toast.makeText(this, if (ruleUpdates > 0) "Ownership rules updated" else "Package validated and installed", Toast.LENGTH_LONG).show()
             } }
         }
     }

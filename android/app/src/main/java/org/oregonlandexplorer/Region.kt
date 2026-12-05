@@ -100,9 +100,9 @@ class Region(private val context: Context) {
     }
     internal fun publicLandAt(latitude: Double, longitude: Double): List<PublicLandHit> = buildList {
         for (pack in publicLandPackages.filter { it.contains(latitude, longitude) }) {
-            ParcelDatabase.visitHits(pack, latitude, longitude) { key, properties, geometry ->
+            ParcelDatabase.visitHits(pack, latitude, longitude) { key, properties, _, boundary ->
                 add(PublicLandHit(pack, key, JSONObject(properties),
-                    ParcelDatabase.interior(JSONObject(geometry), latitude, longitude)))
+                    ParcelDatabase.interior(boundary, latitude, longitude)))
             }
         }
     }.sortedWith(compareByDescending<PublicLandHit> { it.hasExplicitFeeTitle }

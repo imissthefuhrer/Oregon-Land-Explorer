@@ -33,8 +33,13 @@ Use `python -m pipeline.ownership.audit --output aggregate.json --county FIPS`
 with existing ZIP and package paths for a read-only audit. Add repeated
 `--county` arguments to require coverage. The reviewer can test an updated TSV
 independently using `--rules`. Add verified entities and aliases in the registry
-and run the same checks before shipping. V0.9.5 embeds the reviewed registry for
-offline field use.
+and run the same checks before shipping. V0.9.5 embeds the reviewed registry.
+The existing signer can distribute a reviewed replacement without a new APK
+with `java pipeline/ownership/SignRules.java VERIFIED.tsv REVISION output.olerules`
+in the signing environment. Use a strictly increasing revision. On Android,
+choose the signed `.olerules` file through **Region → Import .olepack from
+Downloads**. The app verifies the installed APK signer's signature before
+atomically activating the rules.
 
 The audit is exhaustive over spatial records in the supplied archives. It counts
 each positive-area assessor/agency or agency/agency intersection once.
