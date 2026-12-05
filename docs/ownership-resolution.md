@@ -57,5 +57,7 @@ Registry and source references
 - [Census TIGERweb incorporated places](https://tigerweb.geo.census.gov/tigerweb/)
 - [Oregon tribal government directory](https://www.oregon.gov/odhs/tribal-affairs/Pages/tribes.aspx)
 - [U.S. Forest Service administrative map](https://data.fs.usda.gov/geodata/rastergateway/data3/National/Chiefs_map.pdf)
+- [Oregon State Land Board oversight of the Department of State Lands](https://www.oregon.gov/dsl/pages/state-land-board.aspx)
+- [Portland Water Bureau relationship to the city](https://www.portland.gov/code/3/24/010)
 - [Oregon Department of Forestry land-management dictionary](https://gisapps.odf.oregon.gov/data/metadata/LandManagementDictionary.pdf)
 - [BLM Oregon and California Revested Lands](https://www.blm.gov/programs/natural-resources/forests-and-woodlands/oc-lands)

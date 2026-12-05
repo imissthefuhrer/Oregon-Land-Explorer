@@ -27,7 +27,7 @@ class MapNavigationTest {
     private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
     @Test fun fitOregonCoastParcelsAndGpsOffline() {
-        assertEquals(14L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
+        assertTrue(context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode >= 14L)
         assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
         assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

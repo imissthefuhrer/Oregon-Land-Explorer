@@ -17,7 +17,7 @@ public final class Resolver {
     public enum Reason {
         SAME_IDENTITY, SAME_CANONICAL_ENTITY, PRINCIPAL_AND_AGENCY, TITLE_AND_MANAGEMENT,
         DISTINCT_AGENCIES, DIFFERENT_PRINCIPALS, PUBLIC_PRIVATE, NO_COMPARABLE_TITLE,
-        UNRESOLVED_NAME, HISTORICAL_ONLY, BOUNDARY_SCOPE
+        UNRESOLVED_NAME, HISTORICAL_ONLY, BOUNDARY_SCOPE, DIFFERENT_INTEREST
     }
 
     public static final class Entity {
@@ -38,11 +38,13 @@ public final class Resolver {
         public final Role role;
         public final Kind kind;
         public final Entity entity;
-        Claim(String name, Role role, Kind kind, Entity entity) {
+        public final boolean mineralInterest;
+        Claim(String name, Role role, Kind kind, Entity entity, boolean mineralInterest) {
             this.name = name;
             this.role = role;
             this.kind = kind;
             this.entity = entity;
+            this.mineralInterest = mineralInterest;
         }
     }
 
@@ -60,6 +62,12 @@ public final class Resolver {
     private static final Pattern FEDERAL = Pattern.compile("^(united states(?: of america)?|u s(?: a| d i| d a)?|usa|usdi|us) ");
     private static final Pattern OREGON = Pattern.compile("^(state of (?:oregon|or)|oregon state of|oregon state|oregon|or) ");
     private static final Pattern LOCAL = Pattern.compile("^(city|town|county) of (.+)$|^(.+) (city|town|county)(?: of)?$");
+    private static final Pattern MUNICIPAL_DEPARTMENT = Pattern.compile(
+        "^city of (.+) (water bureau|water department|public works department|parks department|fire department)$");
+    private static final Pattern FACILITY = Pattern.compile(
+        "[a-z0-9 ]+ (?:state airport|state hospital|state library|maintenance facility|operations center)$");
+    private static final Pattern MINERAL = Pattern.compile(" (mineral rights|mineral interests?)$");
+    private static final Pattern JOINT_SEPARATOR = Pattern.compile(" (and|with) ");
     private static final Pattern ADDRESS = Pattern.compile("(?i)\\s+(?:attn[.:]?|c\\s*/\\s*o)\\s+.+$");
     private static final Pattern CORPORATE = Pattern.compile(" (llc|l l c|llp|l l p|inc|incorporated|corp|corporation|ltd|limited|pllc|lp|l p)$");
     private static final Pattern INSTITUTION = Pattern.compile(" (foundation|association|conservancy|land trust|church|society)$");
@@ -163,6 +171,24 @@ public final class Resolver {
             Entity entity = (type.equals("county") ? counties : cities).get(place);
             if (entity != null) return entity;
         }
+        Matcher department = MUNICIPAL_DEPARTMENT.matcher(expanded);
+        if (department.matches()) {
+            Entity city = cities.get(department.group(1));
+            if (city != null) {
+                String id = city.id + ":" + department.group(2).replace(' ', '-');
+                return new Entity(id, city.id, id, "", "agency", Kind.PUBLIC);
+            }
+        }
+        Entity facility = attachedFacility(stateName, expanded, "us-or");
+        if (facility == null) facility = attachedFacility(federalName, expanded, "us");
+        if (facility != null) return facility;
+        Matcher joint = JOINT_SEPARATOR.matcher(expanded);
+        while (joint.find()) {
+            Entity participant = names.get(expanded.substring(0, joint.start()));
+            if (participant != null && participant.kind != Kind.PRIVATE) {
+                return new Entity("", "", "", "", "unresolved-joint", Kind.UNKNOWN);
+            }
+        }
         if (name.equals("private")) return new Entity("", "", "", "", "private-unspecified", Kind.PRIVATE);
         if (TRIBAL.matcher(name).find()) return new Entity("", "", "", "", "unresolved-tribal", Kind.UNKNOWN);
         if (CORPORATE.matcher(name).find()) return new Entity("private:" + name, "", "", "", "corporate", Kind.PRIVATE);
@@ -173,8 +199,25 @@ public final class Resolver {
             Kind.UNKNOWN);
     }
 
+    private Entity attachedFacility(String scoped, String whole, String jurisdiction) {
+        if (scoped.equals(whole)) return null;
+        for (int cut = scoped.lastIndexOf(' '); cut > 0; cut = scoped.lastIndexOf(' ', cut - 1)) {
+            Entity agency = names.get(scoped.substring(0, cut));
+            String label = scoped.substring(cut + 1);
+            if (agency != null && agency.category.equals("agency") && jurisdiction.equals(agency.principal) &&
+                FACILITY.matcher(label).matches()) {
+                String site = agency.id + ":" + label.replace(' ', '-');
+                return new Entity(site, jurisdiction, agency.id, site, "site", Kind.PUBLIC);
+            }
+        }
+        return null;
+    }
+
     public Claim claim(String name, Role role, String classification) {
-        Entity entity = recognize(name);
+        String normalized = normalize(name);
+        Matcher rights = MINERAL.matcher(normalized);
+        boolean mineralInterest = rights.find();
+        Entity entity = recognize(mineralInterest ? normalized.substring(0, rights.start()) : name);
         Kind declared = "public".equalsIgnoreCase(classification) ? Kind.PUBLIC :
             ("private".equalsIgnoreCase(classification) || "individual".equalsIgnoreCase(classification) ||
                 "nonprofit".equalsIgnoreCase(classification) || "corporate".equalsIgnoreCase(classification)) ? Kind.PRIVATE :
@@ -185,7 +228,7 @@ public final class Resolver {
             String type = classification.toLowerCase(Locale.ROOT);
             entity = new Entity(type + ":" + normalize(name), "", "", "", type, Kind.PRIVATE);
         }
-        return new Claim(usable(name), role, kind, entity);
+        return new Claim(usable(name), role, kind, entity, mineralInterest);
     }
 
     public Claim landTitle(String id, String source, String relation, String agency, String feeHolder) {
@@ -225,6 +268,9 @@ public final class Resolver {
                 return result(Status.COMPATIBLE, Reason.TITLE_AND_MANAGEMENT);
             }
             return result(Status.INSUFFICIENT, Reason.NO_COMPARABLE_TITLE);
+        }
+        if (a.mineralInterest != b.mineralInterest) {
+            return result(Status.INSUFFICIENT, Reason.DIFFERENT_INTEREST);
         }
         if (a.name != null && a.name.equalsIgnoreCase(b.name) && !a.name.equalsIgnoreCase("private")) {
             return result(Status.CONSISTENT, Reason.SAME_IDENTITY);

@@ -89,13 +89,13 @@ internal class PropertyDetails(
     private val assessor = resolver.claim(parcel?.field("OWNERNAME"), Role.TITLE, parcel?.field("ownership_class"))
     val assessorOwner: String? = assessor.name
     val historicalOwner: String? = Resolver.usable(parcel?.field("REPORTED_OWNERNAME"))
-    val parcelOwnership: Ownership = assessor.kind
+    val parcelOwnership: Ownership = if (assessor.mineralInterest) Ownership.UNKNOWN else assessor.kind
     private val pointRecords = if (selectedLand == null) land else listOf(selectedLand) + land.filter { it !== selectedLand }
     private val titleRecords = pointRecords.filter { it.title.name != null || it.title.kind != Ownership.UNKNOWN }
     val pointOwners = titleRecords.mapNotNull { hit ->
         hit.owner?.let { (hit.title.entity?.id?.takeIf(String::isNotEmpty) ?: it.name.lowercase(Locale.ROOT)) to it }
     }.distinctBy { it.first }.map { it.second }
-    private val pointOwnershipKinds = titleRecords.map { it.title.kind }.filter { it != Ownership.UNKNOWN }.distinct()
+    private val pointOwnershipKinds = titleRecords.filterNot { it.title.mineralInterest }.map { it.title.kind }.filter { it != Ownership.UNKNOWN }.distinct()
     val pointOwnership = pointOwnershipKinds.singleOrNull() ?: Ownership.UNKNOWN
     private val comparisons = buildList {
         if (parcel != null) for (hit in titleRecords) {
@@ -118,6 +118,8 @@ internal class PropertyDetails(
             "Ownership and agency records are compatible."
         comparisons.any { it.status == Status.NAMING } -> "Sources use different names for the same owner."
         comparisons.any { it.status == Status.CONSISTENT } -> "Ownership records agree."
+        comparisons.any { it.reason == Reason.DIFFERENT_INTEREST } || assessor.mineralInterest ->
+            "The available records describe different land interests or mineral rights."
         comparisons.isNotEmpty() -> "Available records are insufficient to compare ownership."
         else -> null
     }
