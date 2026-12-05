@@ -68,12 +68,12 @@ internal object RecreationEvidence {
 
     fun federal(id: String, source: String, site: String?, classification: String?, agency: String?): RecreationNotice? =
         when {
-            id == "oregon-usfs" && source == USFS_OWNERSHIP && agency == "usda forest service" &&
+            id == "oregon-usfs" && source == USFS_OWNERSHIP && agency == "us:usfs" &&
                 site != null && site.contains("National Forest", ignoreCase = true) &&
                 classification in setOf("Acquired", "Reserved Public Domain") -> RecreationNotice(site,
                 "Generally open for recreation on National Forest System lands. Forest orders, permits and seasonal closures apply.",
                 "https://www.fs.usda.gov/r06/alerts")
-            agency == "bureau of land management" &&
+            agency == "us:blm" &&
                 ((id == "oregon-blm" && source == BLM_MANAGEMENT) ||
                     (id == "oregon-blm-fee" && source == BLM_FEE && classification == "Fee")) ->
                 RecreationNotice(site ?: "BLM public lands",

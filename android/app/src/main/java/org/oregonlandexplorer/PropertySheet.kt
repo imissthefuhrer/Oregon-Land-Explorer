@@ -120,11 +120,7 @@ internal class PropertySheet(
                 if (it.name.equals("private", ignoreCase = true)) "Private owner (name unavailable)" else it.name
             })
         }
-        if (details.discrepancy) {
-            note("Sources report different ownership. Agency records describe the tapped point.")
-        } else if (details.hasParcel && details.pointOwners.isNotEmpty()) {
-            note("Agency ownership reported at the tapped point.")
-        }
+        details.ownershipSummary?.let { note(it) }
         details.recreation.takeIf { it.isNotEmpty() }?.let {
             row("Public recreation area", it.joinToString("\n") { notice -> notice.name })
         }

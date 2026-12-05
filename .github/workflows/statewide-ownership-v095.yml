@@ -1,0 +1,125 @@
+name: Signed v0.9.5 statewide ownership resolution
+
+on:
+  push:
+    branches: [feat/statewide-ownership-v0.9.5]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: 'platform-tools platforms;android-35 build-tools;35.0.0', log-accepted-android-sdk-licenses: false}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+          cache-read-only: true
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Run resolver and county-pipeline regressions
+        run: |
+          python -m pip install -r pipeline/requirements.txt
+          python -m pytest -q tests/test_ownership_resolution.py
+      - name: Reuse the signed v0.9.4 APK and its offline assets
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh run download 47421084366 --name Oregon-Land-Explorer-v0.9.4 --dir "$RUNNER_TEMP/v094"
+          baseline="$RUNNER_TEMP/v094/Oregon-Land-Explorer-v0.9.4.apk"
+          (cd "$RUNNER_TEMP/v094" && sha256sum -c SHA256SUMS.txt)
+          echo "OLE_BASELINE=$baseline" >> "$GITHUB_ENV"
+          mkdir -p work/v05 work/v032 output
+          cp "$baseline" work/v05/oregon-land-explorer-v0.5.0.apk
+          python scripts/stage-delivery-android.py
+          python - "$baseline" <<'PYTHON'
+          from pathlib import Path
+          from sys import argv
+          from zipfile import ZipFile
+
+          with ZipFile(argv[1]) as apk:
+              for filename in ("overview.pmtiles", "counties.geojson", "pacific.geojson"):
+                  asset = "assets/overview/" + filename
+                  path = Path("android/app/src/main") / asset
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  path.write_bytes(apk.read(asset))
+          PYTHON
+      - name: Build with the existing signing identity
+        env:
+          OLE_SIGNING_KEY: '${{ secrets.OLE_SIGNING_KEY }}'
+          OLE_STORE_PASSWORD: '${{ secrets.OLE_STORE_PASSWORD }}'
+          OLE_CI_MAVEN_MIRROR: 'true'
+        run: |
+          test -n "$OLE_SIGNING_KEY"
+          export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
+          printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
+          gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify package identity, version, bundled maps and signature
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          python scripts/check-apk.py "$apk"
+          python - "$OLE_BASELINE" "$apk" <<'PYTHON'
+          from sys import argv
+          from zipfile import ZipFile
+
+          with ZipFile(argv[1]) as before, ZipFile(argv[2]) as after:
+              map_files = [name for name in before.namelist() if name.startswith("assets/") and not name.endswith("/")]
+              assert set(map_files) | {"assets/ownership-rules.tsv"} == {
+                  name for name in after.namelist() if name.startswith("assets/") and not name.endswith("/")
+              }
+              for name in map_files:
+                  assert before.read(name) == after.read(name), name
+          PYTHON
+          "$tools/aapt" dump badging "$apk" | grep -E "^package: name='org.oregonlandexplorer.expanded' versionCode='16' versionName='0.9.5'" > output/app-version.txt
+          for input in "$OLE_BASELINE" "$apk"; do
+            "$tools/apksigner" verify --print-certs "$input" > "$RUNNER_TEMP/certs.txt"
+            grep '^Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/certs.txt"
+          done > output/signing-certificates.txt
+          test "$(sort -u output/signing-certificates.txt | wc -l)" -eq 1
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          Xvfb :99 -screen 0 1280x1024x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          echo 'DISPLAY=:99' >> "$GITHUB_ENV"
+          echo 'LIBGL_ALWAYS_SOFTWARE=1' >> "$GITHUB_ENV"
+      - name: Verify in-place upgrade and run offline regressions
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: default
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu host -feature -Vulkan -noaudio -no-boot-anim -camera-back none
+          script: OLE_EXPECTED_TESTS=9 bash scripts/test-ownership-selection-v092.sh
+      - name: Stage the verified phone APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk output/Oregon-Land-Explorer-v0.9.5.apk
+          cd output && sha256sum Oregon-Land-Explorer-v0.9.5.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oregon-Land-Explorer-v0.9.5
+          path: |
+            output/Oregon-Land-Explorer-v0.9.5.apk
+            output/SHA256SUMS.txt
+            output/apk-validation.json
+            output/app-version.txt
+            output/signing-certificates.txt
+            output/ownership-selection-tests.txt
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: statewide-ownership-diagnostics
+          path: output/*.txt

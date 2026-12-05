@@ -348,7 +348,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }.show()
             }
         }) else null
-        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point), RecreationEvidence.destination(point)), choose)
+        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point), RecreationEvidence.destination(point),
+            parcel?.let { ParcelDatabase.interior(org.json.JSONObject(it.geometry()!!.toJson()), point.latitude, point.longitude) } ?: true), choose)
         selectionBack.isEnabled = true
 
         // Keep a tap near the bottom of the screen above the expanded sheet.

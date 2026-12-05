@@ -78,7 +78,8 @@ class OwnershipSelectionRegressionTest {
         assertEquals(1, records.pointOwners.size)
         assertFalse(records.discrepancy)
         val different = land("different", "fixture", "surface-ownership", "Oregon Department of Forestry")
-        assertTrue(PropertyDetails(assessor, listOf(state, different)).discrepancy)
+        assertFalse(PropertyDetails(assessor, listOf(state, different)).discrepancy)
+        assertTrue(PropertyDetails(assessor, listOf(state, different)).ownershipSummary!!.contains("verification"))
         assessor.addStringProperty("OWNERNAME", "Different Owner LLC")
         assertTrue(PropertyDetails(assessor, listOf(state)).discrepancy)
     }
@@ -120,22 +121,45 @@ class OwnershipSelectionRegressionTest {
         }
     }
 
-    @Test fun relatedAgenciesAndJointOwnersStillDisagree() {
-        for ((assessorName, agencyName) in listOf(
-            "STATE OF OREGON PARKS & REC DEPT" to "Oregon Department of Forestry",
-            "STATE OF OREGON" to "OPRD",
-            "US Department of Agriculture" to "US Forest Service",
-            "US Department of Energy" to "Oregon Dept. of Energy",
-            "US Bureau of Reclamation" to "BLM",
-            "ODFODSL" to "ODF",
-            "Oregon Parks & Recreation Department LLC" to "OPRD",
-            "OPRD & Example Owner" to "OPRD",
-            "City of Astoria Urban Renewal Agency" to "City of Astoria"
-        )) {
+    @Test fun resolvesJurisdictionAgencyAndNamedPropertyWithoutEquatingAgencies() {
+        val cases = listOf(
+            Triple("UNITED STATES", "Siuslaw National Forest", "compatible"),
+            Triple("U.S. DEPT OF AGRICULTURE", "USFS", "compatible"),
+            Triple("STATE OF OREGON", "OPRD", "compatible"),
+            Triple("Bureau of Reclamation", "BLM", "verification"),
+            Triple("OPRD", "Oregon Department of Forestry", "verification"),
+            Triple("Oregon Dept of Energy", "US Department of Energy", "different"),
+            Triple("City of Prairie City", "County of Grant", "different"),
+            Triple("Oregon Parks & Recreation Department LLC", "OPRD", "different"),
+            Triple("ODFODSL", "ODF", "insufficient"),
+            Triple("OPRD & Example Owner", "OPRD", "insufficient"),
+            Triple("City of Astoria Urban Renewal Agency", "City of Astoria", "insufficient")
+        )
+        for ((assessorName, agencyName, expected) in cases) {
             val assessor = Feature.fromGeometry(null).apply { addStringProperty("OWNERNAME", assessorName) }
             val agency = land("different", "fixture", "surface-ownership", agencyName)
-            assertTrue("$assessorName and $agencyName should differ", PropertyDetails(assessor, listOf(agency)).discrepancy)
+            val details = PropertyDetails(assessor, listOf(agency))
+            assertTrue("$assessorName / $agencyName: ${details.ownershipSummary}",
+                details.ownershipSummary!!.contains(expected))
+            assertEquals(expected == "different", details.discrepancy)
         }
+    }
+
+    @Test fun feeTitleAndManagementRemainSeparateAndHistoryDoesNotConflict() {
+        val assessor = Feature.fromGeometry(null).apply {
+            addStringProperty("OWNERNAME", "OREGON STATE OF")
+            addStringProperty("REPORTED_OWNERNAME", "Historical Owner LLC")
+        }
+        val managed = land("oregon-parks", parksSource, "owned-or-managed", "OPRD",
+            "Champoeg State Heritage Area", "State Heritage Area")
+        val details = PropertyDetails(assessor, listOf(managed))
+        assertTrue(details.pointOwners.isEmpty())
+        assertEquals("Historical Owner LLC", details.historicalOwner)
+        assertTrue(details.ownershipSummary!!.contains("compatible"))
+        assertFalse(details.discrepancy)
+        val federal = land("federal", "fixture", "surface-ownership", "BLM")
+        assertTrue(PropertyDetails(assessor, listOf(federal)).discrepancy)
+        assertFalse(PropertyDetails(assessor, listOf(federal), parcelInterior = false).discrepancy)
     }
 
     @Test fun rendersOneTapMarkerAndKeepsPolygonInItsOwnSource() {

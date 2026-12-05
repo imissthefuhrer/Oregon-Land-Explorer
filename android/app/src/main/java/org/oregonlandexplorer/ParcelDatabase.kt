@@ -200,6 +200,34 @@ object ParcelDatabase {
         return if(g.getString("type")=="Polygon") polygon(c) else (0 until c.length()).any { polygon(c.getJSONArray(it)) }
     }
 
+    // Call only for an exact hit. This keeps coincident edges and tiny boundary slivers
+    // from being treated as affirmative contradictory title evidence.
+    fun interior(geometry: JSONObject, latitude: Double, longitude: Double): Boolean {
+        val coordinates = geometry.getJSONArray("coordinates")
+        val longitudeScale = 111320 * kotlin.math.cos(Math.toRadians(latitude))
+        val threshold = org.oregonlandexplorer.ownership.Resolver.BOUNDARY_METRES
+        fun ringIsClear(ring: JSONArray): Boolean {
+            var previous = ring.getJSONArray(0)
+            for (index in 1 until ring.length()) {
+                val next = ring.getJSONArray(index)
+                val x = (previous.getDouble(0) - longitude) * longitudeScale
+                val y = (previous.getDouble(1) - latitude) * 111320
+                val dx = (next.getDouble(0) - previous.getDouble(0)) * longitudeScale
+                val dy = (next.getDouble(1) - previous.getDouble(1)) * 111320
+                val lengthSquared = dx * dx + dy * dy
+                val fraction = if (lengthSquared == 0.0) 0.0 else (-(x * dx + y * dy) / lengthSquared).coerceIn(0.0, 1.0)
+                val east = x + dx * fraction
+                val north = y + dy * fraction
+                if (east * east + north * north <= threshold * threshold) return false
+                previous = next
+            }
+            return true
+        }
+        fun polygonIsClear(polygon: JSONArray) = (0 until polygon.length()).all { ringIsClear(polygon.getJSONArray(it)) }
+        return if (geometry.getString("type") == "Polygon") polygonIsClear(coordinates)
+        else (0 until coordinates.length()).all { polygonIsClear(coordinates.getJSONArray(it)) }
+    }
+
     fun bounds(g: JSONObject): DoubleArray {
         val result=doubleArrayOf(180.0,90.0,-180.0,-90.0);var vertices=0
         fun ring(r: JSONArray) {

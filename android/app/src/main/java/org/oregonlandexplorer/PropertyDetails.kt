@@ -2,6 +2,8 @@ package org.oregonlandexplorer
 
 import java.util.Locale
 import org.json.JSONObject
+import org.oregonlandexplorer.ownership.Resolver
+import org.oregonlandexplorer.ownership.Resolver.*
 import org.maplibre.geojson.Feature
 
 internal const val SELECTION_COLOR = "#FFEB00"
@@ -19,128 +21,16 @@ internal fun publicLandColor(relation: String) = when (relation) {
 internal fun Feature.field(key: String): String? =
     getProperty(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
 
-internal enum class Ownership { PUBLIC, PRIVATE, UNKNOWN }
+internal typealias Ownership = Resolver.Kind
 
 internal data class ReportedOwner(val name: String, val kind: Ownership)
 
-private fun normalized(name: String) = name.lowercase(Locale.ROOT)
-    .replace("&", " and ").replace(Regex("[^a-z0-9 ]"), " ").replace(Regex(" +"), " ").trim()
+internal const val OPRD = "us-or:oprd"
+private const val ODF = "us-or:odf"
 
-internal const val OPRD = "oregon parks and recreation department"
-private const val ODF = "oregon department of forestry"
-private const val BLM = "bureau of land management"
-private const val USFS = "usda forest service"
-
-private val agencyWords = Regex("""\b(dept|rec|recre|admin|adm)\b""")
-private val oregonPrefix = Regex("""^(?:state of (?:oregon|or)|oregon state of|oregon state|oregon|or) """)
-private val federalPrefix = Regex("""^(?:united states(?: of america)?|u s(?: a| d i)?|usa|usdi|us) """)
-
-private val oregonAgencyAliases = buildMap {
-    fun agency(canonical: String, vararg aliases: String) {
-        aliases.forEach { put(it, canonical) }
-    }
-    agency(OPRD, "oprd", "o p r d", "parks and recreation department", "parks and recreation",
-        "department of parks and recreation", "state parks", "parks and recreation departmentv",
-        "parks and recreation department attn real estate services", "parks and recreation beaver island",
-        "parks and recreation eldridge bar", "parks and recreation mcclain is")
-    agency(ODF, "odf", "o d f", "department of forestry", "forestry department", "board of forestry",
-        "board of fore", "forestry", "forestry oregon state forestry department")
-    agency("oregon department of fish and wildlife", "odfw", "o d f w", "department of fish and wildlife",
-        "department fish and wildlife", "department of fish", "oreogn department of fish and wildlife",
-        "odfw attn realty", "odfw c o realty")
-    agency("oregon department of state lands", "odsl", "o d s l", "dsl", "d s l",
-        "department of state lands", "division of state lands", "div of state lands")
-    agency("oregon department of transportation", "odot", "o d o t", "department of transportation",
-        "oregon state department of transportation", "state highway", "hwy",
-        "odot region 2 hdqtrs", "odot attn right of way section")
-    agency("oregon department of administrative services", "das", "department of administrative services",
-        "department of administration services")
-    agency("oregon department of aviation", "department of aviation", "aviation", "board of aeronautics")
-    agency("oregon department of corrections", "department of corrections", "corrections")
-    agency("oregon department of energy", "odoe")
-    agency("oregon military department", "military department", "department of military")
-    agency("oregon water resources department", "water resources department", "water resources")
-}
-
-private val federalAgencyAliases = buildMap {
-    fun agency(canonical: String, vararg aliases: String) {
-        aliases.forEach { put(it, canonical) }
-    }
-    agency(BLM, "blm", "b l m", "bureau of land management", "bureau of land management oc lands",
-        "bureau of land management o c lands", "bureau of land management o and c lands",
-        "bureau of land management yaquina head field office", "department of interior blm",
-        "department of interior and bureau of land management")
-    agency(USFS, "usfs", "u s f s", "forest service", "usda forest service", "u s d a forest service",
-        "department of agriculture forest service", "willamette national forest", "mt hood national forest")
-    agency("us fish and wildlife service", "fws", "f w s", "usfws", "u s f w s", "fish and wildlife service")
-    agency("us bureau of reclamation", "usbr", "u s b r", "bureau of reclamation")
-    agency("us army corps of engineers", "usace", "u s a c e", "army corps of engineers")
-    agency("us national park service", "nps", "n p s", "national park service")
-    agency("us general services administration", "gsa", "g s a", "general services administration")
-    agency("us coast guard", "coast guard", "us coast guard", "cg", "c g", "us coast guard district 13")
-    agency("bonneville power administration", "bpa", "b p a", "bonneville power administration")
-    agency("federal aviation administration", "faa", "f a a", "federal aviation administration")
-    agency("us department of defense", "dod", "d o d", "department of defense")
-}
-
-private val municipalOwnerAliases = listOf("astoria", "cannon beach", "gearhart", "nehalem", "seaside",
-    "warrenton", "wheeler").associate { "$it city of" to "city of $it" } + ("butte falls town of" to "town of butte falls")
-
-internal fun ownerIdentity(name: String): String {
-    val original = normalized(name)
-    // Apply abbreviations and jurisdiction prefixes only during exact agency
-    // lookup. Keep unrecognized names, trusts and joint owners distinct.
-    val candidate = agencyWords.replace(original) {
-        when (it.value) {
-            "dept" -> "department"
-            "rec", "recre" -> "recreation"
-            else -> "administration"
-        }
-    }
-    val stateAgency = oregonPrefix.replaceFirst(candidate, "")
-    val federalAgency = federalPrefix.replaceFirst(candidate, "")
-    val county = original.removePrefix("county of ").removeSuffix(" county of")
-    return oregonAgencyAliases[stateAgency] ?: federalAgencyAliases[candidate] ?: federalAgencyAliases[federalAgency]
-        ?: municipalOwnerAliases[original]
-        ?: when {
-            county != original && county in counties -> "$county county"
-            original == "oregon state parks" -> OPRD
-            original == "oregon state of" -> "state of oregon"
-            stateAgency != candidate && stateAgency == "department of energy" -> "oregon department of energy"
-            original in setOf("usa", "u s a", "united states of america") -> "united states"
-            original == "usda" || original == "u s d a" || federalAgency != candidate &&
-                federalAgency == "department of agriculture" -> "us department of agriculture"
-            federalAgency != candidate && federalAgency == "department of energy" -> "us department of energy"
-            else -> original
-        }
-}
-
-private val privateEntity = Regex(""" (llc|llp|inc|incorporated|corp|corporation|ltd)$""")
-private val governmentName = Regex(
-    """^(city of |town of |county of |(?:us|usdi) (?:bureau|department|army|coast guard|fish and wildlife service|general services administration|national park service)\b|oregon (?:state )?(?:department|board)\b)|\b(?:school|sanitary|conservation) dist(?:rict)?\b"""
-)
-private val publicOwners = setOf(
-    "metro", "state of oregon", "united states", "usda forest service", "bureau of land management",
-    "oregon parks and recreation department", "oregon state land board", "state land board",
-    "oregon department of forestry",
-    "oregon state university", "university of oregon", "portland state university",
-    "bonneville power administration", "federal aviation administration", "port of portland",
-    "us department of agriculture", "us department of energy"
-) + oregonAgencyAliases.values + federalAgencyAliases.values
-private val counties = (1..71 step 2).mapNotNull { OregonCounty.name("41" + it.toString().padStart(3, '0')) }
-    .map { normalized(it) }.toSet()
-
-private fun namedOwnership(name: String): Ownership {
-    val identity = ownerIdentity(name)
-    return when {
-        identity in publicOwners || governmentName.containsMatchIn(identity) ||
-            (identity.endsWith(" county") && identity.removeSuffix(" county") in counties) -> Ownership.PUBLIC
-        identity == "private" || identity == "portland general electric" || privateEntity.containsMatchIn(identity) -> Ownership.PRIVATE
-        else -> Ownership.UNKNOWN
-    }
-}
-
-internal class PublicLandHit(val pack: MapPackage, val key: String, private val fields: JSONObject) {
+internal class PublicLandHit(val pack: MapPackage, val key: String, private val fields: JSONObject,
+    val interior: Boolean = true
+) {
     private fun field(name: String) =
         if (fields.isNull(name)) null else fields.optString(name).trim().takeIf { it.isNotEmpty() }
 
@@ -158,19 +48,12 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
     val site = field("site")
     private val classification = field("classification")
     private val feeHolder = field("fee_title_holder")
-    private val odfFee = pack.id == "oregon-odf-management" && relation == "management" &&
-        source == "https://services1.arcgis.com/CD5mKowwN6nIaqd8/arcgis/rest/services/library_bnd_or_land_management_2026/FeatureServer/0"
+    private val resolver get() = OwnershipRules.resolver
+    private val odfFee = Resolver.explicitFee(pack.id, source, relation)
     val hasExplicitFeeTitle = odfFee && feeHolder != null
-    val owner: ReportedOwner? = when {
-        odfFee -> feeHolder?.let { ReportedOwner(it, namedOwnership(it)) }
-        relation == "surface-ownership" -> agency?.takeUnless { normalized(it) in setOf("not stateowned", "not state owned") }?.let {
-            val kind = if (pack.id == "oregon-state-land-inventory" &&
-                source == "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/FeatureServer/0"
-            ) Ownership.PUBLIC else namedOwnership(it)
-            ReportedOwner(it, kind)
-        }
-        else -> null
-    }
+    val title = resolver.landTitle(pack.id, source, relation, agency, feeHolder)
+    val administration = resolver.landRole(relation, agency)
+    val owner = title.name?.let { ReportedOwner(it, title.kind) }
 
     val management: String? = when {
         odfFee && agency == "LG" && classification == "Local Government" -> "Local government"
@@ -179,10 +62,10 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
         else -> null
     }
 
-    private val agencyIdentity = agency?.let(::ownerIdentity)
+    private val agencyIdentity = resolver.recognize(agency)?.id
     val recreation = RecreationEvidence.park(site, classification, source, agencyIdentity)
         ?: RecreationEvidence.stateForest.takeIf {
-            odfFee && agencyIdentity == ODF && feeHolder?.let(::ownerIdentity) == ODF
+            odfFee && agencyIdentity == ODF && resolver.recognize(feeHolder)?.id == ODF
         }
         ?: RecreationEvidence.federal(pack.id, source, site, classification, agencyIdentity)
     val accessRestriction = RecreationEvidence.restriction(field("legal_access") ?: field("access"))
@@ -199,26 +82,44 @@ internal class PublicLandHit(val pack: MapPackage, val key: String, private val 
 
 internal class PropertyDetails(
     parcel: Feature?, val land: List<PublicLandHit>, selectedLand: PublicLandHit? = null,
-    val nearbyRecreation: RecreationNotice? = null, destination: RecreationNotice? = null
+    val nearbyRecreation: RecreationNotice? = null, destination: RecreationNotice? = null,
+    parcelInterior: Boolean = true
 ) {
-    private fun usableName(name: String?) = name?.takeUnless {
-        normalized(it) in setOf("", "not available", "unknown", "withheld", "null", "na", "none")
-    }
-    val assessorOwner = usableName(parcel?.field("OWNERNAME"))
-    val historicalOwner = usableName(parcel?.field("REPORTED_OWNERNAME"))
-    val parcelOwnership = when (parcel?.field("ownership_class")?.lowercase(Locale.ROOT)) {
-        "public" -> Ownership.PUBLIC
-        "private" -> Ownership.PRIVATE
-        else -> assessorOwner?.let(::namedOwnership) ?: Ownership.UNKNOWN
-    }
+    private val resolver = OwnershipRules.resolver
+    private val assessor = resolver.claim(parcel?.field("OWNERNAME"), Role.TITLE, parcel?.field("ownership_class"))
+    val assessorOwner: String? = assessor.name
+    val historicalOwner: String? = Resolver.usable(parcel?.field("REPORTED_OWNERNAME"))
+    val parcelOwnership: Ownership = assessor.kind
     private val pointRecords = if (selectedLand == null) land else listOf(selectedLand) + land.filter { it !== selectedLand }
-    val pointOwners = pointRecords.mapNotNull { it.owner }.distinctBy { ownerIdentity(it.name) }
-    private val pointOwnershipKinds = pointOwners.map { it.kind }.filter { it != Ownership.UNKNOWN }.distinct()
+    private val titleRecords = pointRecords.filter { it.title.name != null || it.title.kind != Ownership.UNKNOWN }
+    val pointOwners = titleRecords.mapNotNull { hit ->
+        hit.owner?.let { (hit.title.entity?.id?.takeIf(String::isNotEmpty) ?: it.name.lowercase(Locale.ROOT)) to it }
+    }.distinctBy { it.first }.map { it.second }
+    private val pointOwnershipKinds = titleRecords.map { it.title.kind }.filter { it != Ownership.UNKNOWN }.distinct()
     val pointOwnership = pointOwnershipKinds.singleOrNull() ?: Ownership.UNKNOWN
-    private val namedPointOwners = pointOwners.filter { ownerIdentity(it.name) != "private" }
-    val discrepancy = namedPointOwners.size > 1 || pointOwnershipKinds.size > 1 || pointOwners.any {
-        (assessorOwner != null && ownerIdentity(it.name) != "private" && ownerIdentity(assessorOwner) != ownerIdentity(it.name)) ||
-            (parcelOwnership != Ownership.UNKNOWN && it.kind != Ownership.UNKNOWN && parcelOwnership != it.kind)
+    private val comparisons = buildList {
+        if (parcel != null) for (hit in titleRecords) {
+            add(resolver.compare(assessor, hit.title, parcelInterior && hit.interior))
+        }
+        for ((index, left) in titleRecords.withIndex()) for (right in titleRecords.drop(index + 1)) {
+            add(resolver.compare(left.title, right.title, left.interior && right.interior))
+        }
+        for (hit in pointRecords.filter { it.administration.role in setOf(Role.MANAGEMENT, Role.OWNED_OR_MANAGED) }) {
+            val titles = listOf(assessor) + titleRecords.filter { it !== hit }.map { it.title }
+            addAll(titles.map { resolver.compare(it, hit.administration, true) }.filter { it.status == Status.COMPATIBLE })
+        }
+    }
+    val discrepancy = comparisons.any { it.status == Status.CONTRADICTION }
+    val ownershipSummary = when {
+        discrepancy -> "Current sources report different ownership for the tapped area."
+        comparisons.any { it.reason in setOf(Reason.DISTINCT_AGENCIES, Reason.BOUNDARY_SCOPE) } ->
+            "Ownership or agency responsibility needs verification for this area."
+        comparisons.any { it.reason == Reason.TITLE_AND_MANAGEMENT || it.reason == Reason.PRINCIPAL_AND_AGENCY } ->
+            "Ownership and agency records are compatible."
+        comparisons.any { it.status == Status.NAMING } -> "Sources use different names for the same owner."
+        comparisons.any { it.status == Status.CONSISTENT } -> "Ownership records agree."
+        comparisons.isNotEmpty() -> "Available records are insufficient to compare ownership."
+        else -> null
     }
 
     val recreation = (listOfNotNull(destination) + pointRecords.mapNotNull { it.recreation }).distinct()
@@ -238,7 +139,8 @@ internal class PropertyDetails(
         parcelOwnership == Ownership.PRIVATE -> "Private property reported"
         pointOwnership == Ownership.PUBLIC -> "Publicly owned land reported"
         pointOwnership == Ownership.PRIVATE -> "Privately owned land reported"
-        assessorOwner != null || namedPointOwners.isNotEmpty() -> "Owner reported"
+        Ownership.TRIBAL in listOf(parcelOwnership, pointOwnership) -> "Tribal ownership reported"
+        assessorOwner != null || pointOwners.isNotEmpty() -> "Owner reported"
         historicalOwner != null -> "Last reported owner"
         recreation.isNotEmpty() -> "Public recreation area"
         management.isNotEmpty() -> "Government-managed land reported"
@@ -260,6 +162,7 @@ internal class PropertyDetails(
     val administrative = pointRecords.filter { it.role == "Administrative boundary" }.map { it.label }.distinct()
     val hasParcel = parcel != null
     val technical = (listOf(
+        "Assessor owner" to "OWNERNAME", "Source ownership classification" to "ownership_class",
         "Tax lot" to "TAXLOT", "Account" to "TAXACCT", "Parcel number" to "parcel_number",
         "Owner record" to "owner_data_status", "Historical or unverified owner" to "REPORTED_OWNERNAME",
         "Historical ownership source" to "historical_owner_source",
@@ -269,5 +172,6 @@ internal class PropertyDetails(
         "Geometry note" to "geometry_repair_note"
     ).mapNotNull { (label, key) -> parcel?.field(key)?.let { "$label: $it" } } +
         pointRecords.map { it.technical }.distinct() +
+        comparisons.map { "Ownership comparison · " + it.reason.name.lowercase(Locale.ROOT).replace('_', ' ') }.distinct() +
         (recreation + listOfNotNull(nearbyRecreation)).map { "${it.name}\n${it.source}" }).joinToString("\n\n")
 }

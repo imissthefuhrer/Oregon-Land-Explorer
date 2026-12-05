@@ -1,0 +1,342 @@
+ownership-rules-v1
+# id	category	principal	agency	site	kind	labels	optional parent agency
+us	federal	us			PUBLIC	United States|United States of America|U.S.A.|USA|Federal Government|U.S. Government|US Government
+us-or	state	us-or			PUBLIC	State of Oregon|Oregon State of|Oregon State
+us-or:c001	county	us-or:c001			PUBLIC	Baker
+us-or:c003	county	us-or:c003			PUBLIC	Benton
+us-or:c005	county	us-or:c005			PUBLIC	Clackamas
+us-or:c007	county	us-or:c007			PUBLIC	Clatsop
+us-or:c009	county	us-or:c009			PUBLIC	Columbia
+us-or:c011	county	us-or:c011			PUBLIC	Coos
+us-or:c013	county	us-or:c013			PUBLIC	Crook
+us-or:c015	county	us-or:c015			PUBLIC	Curry
+us-or:c017	county	us-or:c017			PUBLIC	Deschutes
+us-or:c019	county	us-or:c019			PUBLIC	Douglas
+us-or:c021	county	us-or:c021			PUBLIC	Gilliam
+us-or:c023	county	us-or:c023			PUBLIC	Grant
+us-or:c025	county	us-or:c025			PUBLIC	Harney
+us-or:c027	county	us-or:c027			PUBLIC	Hood River
+us-or:c029	county	us-or:c029			PUBLIC	Jackson
+us-or:c031	county	us-or:c031			PUBLIC	Jefferson
+us-or:c033	county	us-or:c033			PUBLIC	Josephine
+us-or:c035	county	us-or:c035			PUBLIC	Klamath
+us-or:c037	county	us-or:c037			PUBLIC	Lake
+us-or:c039	county	us-or:c039			PUBLIC	Lane
+us-or:c041	county	us-or:c041			PUBLIC	Lincoln
+us-or:c043	county	us-or:c043			PUBLIC	Linn
+us-or:c045	county	us-or:c045			PUBLIC	Malheur
+us-or:c047	county	us-or:c047			PUBLIC	Marion
+us-or:c049	county	us-or:c049			PUBLIC	Morrow
+us-or:c051	county	us-or:c051			PUBLIC	Multnomah
+us-or:c053	county	us-or:c053			PUBLIC	Polk
+us-or:c055	county	us-or:c055			PUBLIC	Sherman
+us-or:c057	county	us-or:c057			PUBLIC	Tillamook
+us-or:c059	county	us-or:c059			PUBLIC	Umatilla
+us-or:c061	county	us-or:c061			PUBLIC	Union
+us-or:c063	county	us-or:c063			PUBLIC	Wallowa
+us-or:c065	county	us-or:c065			PUBLIC	Wasco
+us-or:c067	county	us-or:c067			PUBLIC	Washington
+us-or:c069	county	us-or:c069			PUBLIC	Wheeler
+us-or:c071	county	us-or:c071			PUBLIC	Yamhill
+us-or:oprd	agency	us-or	us-or:oprd		PUBLIC	oregon parks and recreation department|oregon state parks|oprd|o p r d|parks and recreation department|parks and recreation|department of parks and recreation|state parks|parks and recreation departmentv|parks and recreation department attn real estate services|parks and recreation beaver island|parks and recreation eldridge bar|parks and recreation mcclain is
+us-or:odf	agency	us-or	us-or:odf		PUBLIC	oregon department of forestry|odf|o d f|department of forestry|forestry department|board of forestry|board of fore|forestry|forestry oregon state forestry department
+us-or:oregon-department-of-fish-and-wildlife	agency	us-or	us-or:oregon-department-of-fish-and-wildlife		PUBLIC	oregon department of fish and wildlife|odfw|o d f w|department of fish and wildlife|department fish and wildlife|department of fish|oreogn department of fish and wildlife|odfw attn realty|odfw c o realty
+us-or:oregon-department-of-state-lands	agency	us-or	us-or:oregon-department-of-state-lands		PUBLIC	oregon department of state lands|odsl|o d s l|dsl|d s l|department of state lands|division of state lands|div of state lands
+us-or:oregon-department-of-transportation	agency	us-or	us-or:oregon-department-of-transportation		PUBLIC	oregon department of transportation|odot|o d o t|department of transportation|oregon state department of transportation|state highway|hwy|odot region 2 hdqtrs|odot attn right of way section
+us-or:oregon-department-of-administrative-services	agency	us-or	us-or:oregon-department-of-administrative-services		PUBLIC	oregon department of administrative services|das|department of administrative services|department of administration services
+us-or:oregon-department-of-aviation	agency	us-or	us-or:oregon-department-of-aviation		PUBLIC	oregon department of aviation|department of aviation|aviation|board of aeronautics
+us-or:oregon-department-of-corrections	agency	us-or	us-or:oregon-department-of-corrections		PUBLIC	oregon department of corrections|department of corrections|corrections
+us-or:oregon-department-of-energy	agency	us-or	us-or:oregon-department-of-energy		PUBLIC	oregon department of energy|odoe
+us-or:oregon-military-department	agency	us-or	us-or:oregon-military-department		PUBLIC	oregon military department|military department|department of military
+us-or:oregon-water-resources-department	agency	us-or	us-or:oregon-water-resources-department		PUBLIC	oregon water resources department|water resources department|water resources
+us:blm	agency	us	us:blm		PUBLIC	bureau of land management|blm|b l m|bureau of land management oc lands|bureau of land management o c lands|bureau of land management o and c lands|bureau of land management yaquina head field office|department of interior blm|department of interior and bureau of land management
+us:usfs	agency	us	us:usfs		PUBLIC	usda forest service|usfs|u s f s|forest service|u s d a forest service|department of agriculture forest service	us:usda
+us:us-fish-and-wildlife-service	agency	us	us:us-fish-and-wildlife-service		PUBLIC	us fish and wildlife service|fws|f w s|usfws|u s f w s|fish and wildlife service
+us:us-bureau-of-reclamation	agency	us	us:us-bureau-of-reclamation		PUBLIC	us bureau of reclamation|usbr|u s b r|bureau of reclamation
+us:us-army-corps-of-engineers	agency	us	us:us-army-corps-of-engineers		PUBLIC	us army corps of engineers|usace|u s a c e|army corps of engineers
+us:us-national-park-service	agency	us	us:us-national-park-service		PUBLIC	us national park service|nps|n p s|national park service
+us:us-general-services-administration	agency	us	us:us-general-services-administration		PUBLIC	us general services administration|gsa|g s a|general services administration
+us:us-coast-guard	agency	us	us:us-coast-guard		PUBLIC	us coast guard|coast guard|cg|c g|us coast guard district 13
+us:bonneville-power-administration	agency	us	us:bonneville-power-administration		PUBLIC	bonneville power administration|bpa|b p a
+us:federal-aviation-administration	agency	us	us:federal-aviation-administration		PUBLIC	federal aviation administration|faa|f a a
+us:us-department-of-defense	agency	us	us:us-department-of-defense		PUBLIC	us department of defense|dod|d o d|department of defense
+us:usda	agency	us	us:usda		PUBLIC	usda|u s d a|us department of agriculture|department of agriculture
+us:doe	agency	us	us:doe		PUBLIC	us department of energy|united states department of energy
+us-or:lands-board	agency	us-or	us-or:lands-board		PUBLIC	oregon state land board|state land board
+us:forest-fremont-winema	site	us	us:usfs	us:forest-fremont-winema	PUBLIC	Fremont-Winema National Forest
+us:forest-deschutes	site	us	us:usfs	us:forest-deschutes	PUBLIC	Deschutes National Forest
+us:forest-malheur	site	us	us:usfs	us:forest-malheur	PUBLIC	Malheur National Forest
+us:forest-mount-hood	site	us	us:usfs	us:forest-mount-hood	PUBLIC	Mount Hood National Forest|Mt Hood National Forest
+us:forest-ochoco	site	us	us:usfs	us:forest-ochoco	PUBLIC	Ochoco National Forest
+us:forest-rogue-river-siskiyou	site	us	us:usfs	us:forest-rogue-river-siskiyou	PUBLIC	Rogue River-Siskiyou National Forest
+us:forest-siuslaw	site	us	us:usfs	us:forest-siuslaw	PUBLIC	Siuslaw National Forest
+us:forest-umatilla	site	us	us:usfs	us:forest-umatilla	PUBLIC	Umatilla National Forest
+us:forest-umpqua	site	us	us:usfs	us:forest-umpqua	PUBLIC	Umpqua National Forest
+us:forest-wallowa-whitman	site	us	us:usfs	us:forest-wallowa-whitman	PUBLIC	Wallowa-Whitman National Forest
+us:forest-willamette	site	us	us:usfs	us:forest-willamette	PUBLIC	Willamette National Forest
+us:forest-winema	site	us	us:usfs	us:forest-winema	PUBLIC	Winema National Forest
+us:forest-fremont	site	us	us:usfs	us:forest-fremont	PUBLIC	Fremont National Forest
+us:forest-siskiyou	site	us	us:usfs	us:forest-siskiyou	PUBLIC	Siskiyou National Forest
+us:forest-rogue-river	site	us	us:usfs	us:forest-rogue-river	PUBLIC	Rogue River National Forest
+us:forest-klamath	site	us	us:usfs	us:forest-klamath	PUBLIC	Klamath National Forest
+us:forest-six-rivers	site	us	us:usfs	us:forest-six-rivers	PUBLIC	Six Rivers National Forest
+us:forest-modoc	site	us	us:usfs	us:forest-modoc	PUBLIC	Modoc National Forest
+us-or:park-champoeg-state-heritage-area	site	us-or	us-or:oprd	us-or:park-champoeg-state-heritage-area	PUBLIC	Champoeg State Heritage Area
+us-or:park-willamette-mission-state-park	site	us-or	us-or:oprd	us-or:park-willamette-mission-state-park	PUBLIC	Willamette Mission State Park
+us-or:park-fort-stevens-state-park	site	us-or	us-or:oprd	us-or:park-fort-stevens-state-park	PUBLIC	Fort Stevens State Park
+or:metro	public-body	or:metro			PUBLIC	Metro
+or:port-of-portland	public-body	or:port-of-portland			PUBLIC	Port of Portland
+or:oregon-state-university	public-body	or:oregon-state-university			PUBLIC	Oregon State University
+or:university-of-oregon	public-body	or:university-of-oregon			PUBLIC	University of Oregon
+or:portland-state-university	public-body	or:portland-state-university			PUBLIC	Portland State University
+tribe:burns-paiute-tribe	tribal	tribe:burns-paiute-tribe			TRIBAL	Burns Paiute Tribe
+tribe:confederated-tribes-of-coos-lower-umpqua-and-siuslaw-indians	tribal	tribe:confederated-tribes-of-coos-lower-umpqua-and-siuslaw-indians			TRIBAL	Confederated Tribes of Coos Lower Umpqua and Siuslaw Indians|Confederated Tribes of Coos Lower Umpqua Siuslaw Indians
+tribe:confederated-tribes-of-the-grand-ronde-community-of-oregon	tribal	tribe:confederated-tribes-of-the-grand-ronde-community-of-oregon			TRIBAL	Confederated Tribes of the Grand Ronde Community of Oregon|Confederated Tribes of Grand Ronde
+tribe:confederated-tribes-of-siletz-indians	tribal	tribe:confederated-tribes-of-siletz-indians			TRIBAL	Confederated Tribes of Siletz Indians|Confederated Tribes of Siletz Indians of Oregon
+tribe:confederated-tribes-of-the-umatilla-indian-reservation	tribal	tribe:confederated-tribes-of-the-umatilla-indian-reservation			TRIBAL	Confederated Tribes of the Umatilla Indian Reservation
+tribe:confederated-tribes-of-the-warm-springs-reservation-of-oregon	tribal	tribe:confederated-tribes-of-the-warm-springs-reservation-of-oregon			TRIBAL	Confederated Tribes of the Warm Springs Reservation of Oregon|Confederated Tribes of Warm Springs
+tribe:coquille-indian-tribe	tribal	tribe:coquille-indian-tribe			TRIBAL	Coquille Indian Tribe
+tribe:cow-creek-band-of-umpqua-tribe-of-indians	tribal	tribe:cow-creek-band-of-umpqua-tribe-of-indians			TRIBAL	Cow Creek Band of Umpqua Tribe of Indians|Cow Creek Band of the Umpqua Tribe of Indians
+tribe:klamath-tribes	tribal	tribe:klamath-tribes			TRIBAL	Klamath Tribes|the klamath tribes
+private:portland-general-electric	corporate				PRIVATE	Portland General Electric|Portland General Electric Company
+# Oregon Census incorporated places, https://tigerweb.geo.census.gov/tigerweb/
+us-or:city-adair-village	municipal	us-or:city-adair-village			PUBLIC	Adair Village
+us-or:city-adams	municipal	us-or:city-adams			PUBLIC	Adams
+us-or:city-adrian	municipal	us-or:city-adrian			PUBLIC	Adrian
+us-or:city-albany	municipal	us-or:city-albany			PUBLIC	Albany
+us-or:city-amity	municipal	us-or:city-amity			PUBLIC	Amity
+us-or:city-antelope	municipal	us-or:city-antelope			PUBLIC	Antelope
+us-or:city-arlington	municipal	us-or:city-arlington			PUBLIC	Arlington
+us-or:city-ashland	municipal	us-or:city-ashland			PUBLIC	Ashland
+us-or:city-astoria	municipal	us-or:city-astoria			PUBLIC	Astoria
+us-or:city-athena	municipal	us-or:city-athena			PUBLIC	Athena
+us-or:city-aumsville	municipal	us-or:city-aumsville			PUBLIC	Aumsville
+us-or:city-aurora	municipal	us-or:city-aurora			PUBLIC	Aurora
+us-or:city-baker-city	municipal	us-or:city-baker-city			PUBLIC	Baker City
+us-or:city-bandon	municipal	us-or:city-bandon			PUBLIC	Bandon
+us-or:city-banks	municipal	us-or:city-banks			PUBLIC	Banks
+us-or:city-barlow	municipal	us-or:city-barlow			PUBLIC	Barlow
+us-or:city-bay-city	municipal	us-or:city-bay-city			PUBLIC	Bay City
+us-or:city-beaverton	municipal	us-or:city-beaverton			PUBLIC	Beaverton
+us-or:city-bend	municipal	us-or:city-bend			PUBLIC	Bend
+us-or:city-boardman	municipal	us-or:city-boardman			PUBLIC	Boardman
+us-or:city-bonanza	municipal	us-or:city-bonanza			PUBLIC	Bonanza
+us-or:city-brookings	municipal	us-or:city-brookings			PUBLIC	Brookings
+us-or:city-brownsville	municipal	us-or:city-brownsville			PUBLIC	Brownsville
+us-or:city-burns	municipal	us-or:city-burns			PUBLIC	Burns
+us-or:city-butte-falls	municipal	us-or:city-butte-falls			PUBLIC	Butte Falls
+us-or:city-canby	municipal	us-or:city-canby			PUBLIC	Canby
+us-or:city-cannon-beach	municipal	us-or:city-cannon-beach			PUBLIC	Cannon Beach
+us-or:city-canyon-city	municipal	us-or:city-canyon-city			PUBLIC	Canyon City
+us-or:city-canyonville	municipal	us-or:city-canyonville			PUBLIC	Canyonville
+us-or:city-carlton	municipal	us-or:city-carlton			PUBLIC	Carlton
+us-or:city-cascade-locks	municipal	us-or:city-cascade-locks			PUBLIC	Cascade Locks
+us-or:city-cave-junction	municipal	us-or:city-cave-junction			PUBLIC	Cave Junction
+us-or:city-central-point	municipal	us-or:city-central-point			PUBLIC	Central Point
+us-or:city-chiloquin	municipal	us-or:city-chiloquin			PUBLIC	Chiloquin
+us-or:city-clatskanie	municipal	us-or:city-clatskanie			PUBLIC	Clatskanie
+us-or:city-coburg	municipal	us-or:city-coburg			PUBLIC	Coburg
+us-or:city-columbia-city	municipal	us-or:city-columbia-city			PUBLIC	Columbia City
+us-or:city-condon	municipal	us-or:city-condon			PUBLIC	Condon
+us-or:city-coos-bay	municipal	us-or:city-coos-bay			PUBLIC	Coos Bay
+us-or:city-coquille	municipal	us-or:city-coquille			PUBLIC	Coquille
+us-or:city-cornelius	municipal	us-or:city-cornelius			PUBLIC	Cornelius
+us-or:city-corvallis	municipal	us-or:city-corvallis			PUBLIC	Corvallis
+us-or:city-cottage-grove	municipal	us-or:city-cottage-grove			PUBLIC	Cottage Grove
+us-or:city-cove	municipal	us-or:city-cove			PUBLIC	Cove
+us-or:city-creswell	municipal	us-or:city-creswell			PUBLIC	Creswell
+us-or:city-culver	municipal	us-or:city-culver			PUBLIC	Culver
+us-or:city-dallas	municipal	us-or:city-dallas			PUBLIC	Dallas
+us-or:city-dayton	municipal	us-or:city-dayton			PUBLIC	Dayton
+us-or:city-dayville	municipal	us-or:city-dayville			PUBLIC	Dayville
+us-or:city-depoe-bay	municipal	us-or:city-depoe-bay			PUBLIC	Depoe Bay
+us-or:city-detroit	municipal	us-or:city-detroit			PUBLIC	Detroit
+us-or:city-donald	municipal	us-or:city-donald			PUBLIC	Donald
+us-or:city-drain	municipal	us-or:city-drain			PUBLIC	Drain
+us-or:city-dufur	municipal	us-or:city-dufur			PUBLIC	Dufur
+us-or:city-dundee	municipal	us-or:city-dundee			PUBLIC	Dundee
+us-or:city-dunes-city	municipal	us-or:city-dunes-city			PUBLIC	Dunes City
+us-or:city-durham	municipal	us-or:city-durham			PUBLIC	Durham
+us-or:city-eagle-point	municipal	us-or:city-eagle-point			PUBLIC	Eagle Point
+us-or:city-echo	municipal	us-or:city-echo			PUBLIC	Echo
+us-or:city-elgin	municipal	us-or:city-elgin			PUBLIC	Elgin
+us-or:city-elkton	municipal	us-or:city-elkton			PUBLIC	Elkton
+us-or:city-enterprise	municipal	us-or:city-enterprise			PUBLIC	Enterprise
+us-or:city-estacada	municipal	us-or:city-estacada			PUBLIC	Estacada
+us-or:city-eugene	municipal	us-or:city-eugene			PUBLIC	Eugene
+us-or:city-fairview	municipal	us-or:city-fairview			PUBLIC	Fairview
+us-or:city-falls-city	municipal	us-or:city-falls-city			PUBLIC	Falls City
+us-or:city-florence	municipal	us-or:city-florence			PUBLIC	Florence
+us-or:city-forest-grove	municipal	us-or:city-forest-grove			PUBLIC	Forest Grove
+us-or:city-fossil	municipal	us-or:city-fossil			PUBLIC	Fossil
+us-or:city-garibaldi	municipal	us-or:city-garibaldi			PUBLIC	Garibaldi
+us-or:city-gaston	municipal	us-or:city-gaston			PUBLIC	Gaston
+us-or:city-gates	municipal	us-or:city-gates			PUBLIC	Gates
+us-or:city-gearhart	municipal	us-or:city-gearhart			PUBLIC	Gearhart
+us-or:city-gervais	municipal	us-or:city-gervais			PUBLIC	Gervais
+us-or:city-gladstone	municipal	us-or:city-gladstone			PUBLIC	Gladstone
+us-or:city-glendale	municipal	us-or:city-glendale			PUBLIC	Glendale
+us-or:city-gold-beach	municipal	us-or:city-gold-beach			PUBLIC	Gold Beach
+us-or:city-gold-hill	municipal	us-or:city-gold-hill			PUBLIC	Gold Hill
+us-or:city-granite	municipal	us-or:city-granite			PUBLIC	Granite
+us-or:city-grants-pass	municipal	us-or:city-grants-pass			PUBLIC	Grants Pass
+us-or:city-grass-valley	municipal	us-or:city-grass-valley			PUBLIC	Grass Valley
+us-or:city-gresham	municipal	us-or:city-gresham			PUBLIC	Gresham
+us-or:city-haines	municipal	us-or:city-haines			PUBLIC	Haines
+us-or:city-halfway	municipal	us-or:city-halfway			PUBLIC	Halfway
+us-or:city-halsey	municipal	us-or:city-halsey			PUBLIC	Halsey
+us-or:city-happy-valley	municipal	us-or:city-happy-valley			PUBLIC	Happy Valley
+us-or:city-harrisburg	municipal	us-or:city-harrisburg			PUBLIC	Harrisburg
+us-or:city-helix	municipal	us-or:city-helix			PUBLIC	Helix
+us-or:city-heppner	municipal	us-or:city-heppner			PUBLIC	Heppner
+us-or:city-hermiston	municipal	us-or:city-hermiston			PUBLIC	Hermiston
+us-or:city-hillsboro	municipal	us-or:city-hillsboro			PUBLIC	Hillsboro
+us-or:city-hines	municipal	us-or:city-hines			PUBLIC	Hines
+us-or:city-hood-river	municipal	us-or:city-hood-river			PUBLIC	Hood River
+us-or:city-hubbard	municipal	us-or:city-hubbard			PUBLIC	Hubbard
+us-or:city-huntington	municipal	us-or:city-huntington			PUBLIC	Huntington
+us-or:city-idanha	municipal	us-or:city-idanha			PUBLIC	Idanha
+us-or:city-imbler	municipal	us-or:city-imbler			PUBLIC	Imbler
+us-or:city-independence	municipal	us-or:city-independence			PUBLIC	Independence
+us-or:city-ione	municipal	us-or:city-ione			PUBLIC	Ione
+us-or:city-irrigon	municipal	us-or:city-irrigon			PUBLIC	Irrigon
+us-or:city-island-city	municipal	us-or:city-island-city			PUBLIC	Island City
+us-or:city-jacksonville	municipal	us-or:city-jacksonville			PUBLIC	Jacksonville
+us-or:city-jefferson	municipal	us-or:city-jefferson			PUBLIC	Jefferson
+us-or:city-john-day	municipal	us-or:city-john-day			PUBLIC	John Day
+us-or:city-johnson-city	municipal	us-or:city-johnson-city			PUBLIC	Johnson City
+us-or:city-jordan-valley	municipal	us-or:city-jordan-valley			PUBLIC	Jordan Valley
+us-or:city-joseph	municipal	us-or:city-joseph			PUBLIC	Joseph
+us-or:city-junction-city	municipal	us-or:city-junction-city			PUBLIC	Junction City
+us-or:city-keizer	municipal	us-or:city-keizer			PUBLIC	Keizer
+us-or:city-king-city	municipal	us-or:city-king-city			PUBLIC	King City
+us-or:city-klamath-falls	municipal	us-or:city-klamath-falls			PUBLIC	Klamath Falls
+us-or:city-la-grande	municipal	us-or:city-la-grande			PUBLIC	La Grande
+us-or:city-la-pine	municipal	us-or:city-la-pine			PUBLIC	La Pine
+us-or:city-lafayette	municipal	us-or:city-lafayette			PUBLIC	Lafayette
+us-or:city-lake-oswego	municipal	us-or:city-lake-oswego			PUBLIC	Lake Oswego
+us-or:city-lakeside	municipal	us-or:city-lakeside			PUBLIC	Lakeside
+us-or:city-lakeview	municipal	us-or:city-lakeview			PUBLIC	Lakeview
+us-or:city-lebanon	municipal	us-or:city-lebanon			PUBLIC	Lebanon
+us-or:city-lexington	municipal	us-or:city-lexington			PUBLIC	Lexington
+us-or:city-lincoln-city	municipal	us-or:city-lincoln-city			PUBLIC	Lincoln City
+us-or:city-lonerock	municipal	us-or:city-lonerock			PUBLIC	Lonerock
+us-or:city-long-creek	municipal	us-or:city-long-creek			PUBLIC	Long Creek
+us-or:city-lostine	municipal	us-or:city-lostine			PUBLIC	Lostine
+us-or:city-lowell	municipal	us-or:city-lowell			PUBLIC	Lowell
+us-or:city-lyons	municipal	us-or:city-lyons			PUBLIC	Lyons
+us-or:city-madras	municipal	us-or:city-madras			PUBLIC	Madras
+us-or:city-malin	municipal	us-or:city-malin			PUBLIC	Malin
+us-or:city-manzanita	municipal	us-or:city-manzanita			PUBLIC	Manzanita
+us-or:city-maupin	municipal	us-or:city-maupin			PUBLIC	Maupin
+us-or:city-maywood-park	municipal	us-or:city-maywood-park			PUBLIC	Maywood Park
+us-or:city-mcminnville	municipal	us-or:city-mcminnville			PUBLIC	McMinnville
+us-or:city-medford	municipal	us-or:city-medford			PUBLIC	Medford
+us-or:city-merrill	municipal	us-or:city-merrill			PUBLIC	Merrill
+us-or:city-metolius	municipal	us-or:city-metolius			PUBLIC	Metolius
+us-or:city-mill-city	municipal	us-or:city-mill-city			PUBLIC	Mill City
+us-or:city-millersburg	municipal	us-or:city-millersburg			PUBLIC	Millersburg
+us-or:city-milton-freewater	municipal	us-or:city-milton-freewater			PUBLIC	Milton-Freewater
+us-or:city-milwaukie	municipal	us-or:city-milwaukie			PUBLIC	Milwaukie
+us-or:city-mitchell	municipal	us-or:city-mitchell			PUBLIC	Mitchell
+us-or:city-molalla	municipal	us-or:city-molalla			PUBLIC	Molalla
+us-or:city-monmouth	municipal	us-or:city-monmouth			PUBLIC	Monmouth
+us-or:city-monroe	municipal	us-or:city-monroe			PUBLIC	Monroe
+us-or:city-monument	municipal	us-or:city-monument			PUBLIC	Monument
+us-or:city-moro	municipal	us-or:city-moro			PUBLIC	Moro
+us-or:city-mosier	municipal	us-or:city-mosier			PUBLIC	Mosier
+us-or:city-mount-angel	municipal	us-or:city-mount-angel			PUBLIC	Mount Angel
+us-or:city-mount-vernon	municipal	us-or:city-mount-vernon			PUBLIC	Mount Vernon
+us-or:city-myrtle-creek	municipal	us-or:city-myrtle-creek			PUBLIC	Myrtle Creek
+us-or:city-myrtle-point	municipal	us-or:city-myrtle-point			PUBLIC	Myrtle Point
+us-or:city-nehalem	municipal	us-or:city-nehalem			PUBLIC	Nehalem
+us-or:city-newberg	municipal	us-or:city-newberg			PUBLIC	Newberg
+us-or:city-newport	municipal	us-or:city-newport			PUBLIC	Newport
+us-or:city-north-bend	municipal	us-or:city-north-bend			PUBLIC	North Bend
+us-or:city-north-plains	municipal	us-or:city-north-plains			PUBLIC	North Plains
+us-or:city-north-powder	municipal	us-or:city-north-powder			PUBLIC	North Powder
+us-or:city-nyssa	municipal	us-or:city-nyssa			PUBLIC	Nyssa
+us-or:city-oakland	municipal	us-or:city-oakland			PUBLIC	Oakland
+us-or:city-oakridge	municipal	us-or:city-oakridge			PUBLIC	Oakridge
+us-or:city-ontario	municipal	us-or:city-ontario			PUBLIC	Ontario
+us-or:city-oregon-city	municipal	us-or:city-oregon-city			PUBLIC	Oregon City
+us-or:city-paisley	municipal	us-or:city-paisley			PUBLIC	Paisley
+us-or:city-pendleton	municipal	us-or:city-pendleton			PUBLIC	Pendleton
+us-or:city-philomath	municipal	us-or:city-philomath			PUBLIC	Philomath
+us-or:city-phoenix	municipal	us-or:city-phoenix			PUBLIC	Phoenix
+us-or:city-pilot-rock	municipal	us-or:city-pilot-rock			PUBLIC	Pilot Rock
+us-or:city-port-orford	municipal	us-or:city-port-orford			PUBLIC	Port Orford
+us-or:city-portland	municipal	us-or:city-portland			PUBLIC	Portland
+us-or:city-powers	municipal	us-or:city-powers			PUBLIC	Powers
+us-or:city-prairie-city	municipal	us-or:city-prairie-city			PUBLIC	Prairie City
+us-or:city-prescott	municipal	us-or:city-prescott			PUBLIC	Prescott
+us-or:city-prineville	municipal	us-or:city-prineville			PUBLIC	Prineville
+us-or:city-rainier	municipal	us-or:city-rainier			PUBLIC	Rainier
+us-or:city-redmond	municipal	us-or:city-redmond			PUBLIC	Redmond
+us-or:city-reedsport	municipal	us-or:city-reedsport			PUBLIC	Reedsport
+us-or:city-richland	municipal	us-or:city-richland			PUBLIC	Richland
+us-or:city-riddle	municipal	us-or:city-riddle			PUBLIC	Riddle
+us-or:city-rivergrove	municipal	us-or:city-rivergrove			PUBLIC	Rivergrove
+us-or:city-rockaway-beach	municipal	us-or:city-rockaway-beach			PUBLIC	Rockaway Beach
+us-or:city-rogue-river	municipal	us-or:city-rogue-river			PUBLIC	Rogue River
+us-or:city-roseburg	municipal	us-or:city-roseburg			PUBLIC	Roseburg
+us-or:city-rufus	municipal	us-or:city-rufus			PUBLIC	Rufus
+us-or:city-salem	municipal	us-or:city-salem			PUBLIC	Salem
+us-or:city-sandy	municipal	us-or:city-sandy			PUBLIC	Sandy
+us-or:city-scappoose	municipal	us-or:city-scappoose			PUBLIC	Scappoose
+us-or:city-scio	municipal	us-or:city-scio			PUBLIC	Scio
+us-or:city-scotts-mills	municipal	us-or:city-scotts-mills			PUBLIC	Scotts Mills
+us-or:city-seaside	municipal	us-or:city-seaside			PUBLIC	Seaside
+us-or:city-seneca	municipal	us-or:city-seneca			PUBLIC	Seneca
+us-or:city-shady-cove	municipal	us-or:city-shady-cove			PUBLIC	Shady Cove
+us-or:city-shaniko	municipal	us-or:city-shaniko			PUBLIC	Shaniko
+us-or:city-sheridan	municipal	us-or:city-sheridan			PUBLIC	Sheridan
+us-or:city-sherwood	municipal	us-or:city-sherwood			PUBLIC	Sherwood
+us-or:city-siletz	municipal	us-or:city-siletz			PUBLIC	Siletz
+us-or:city-silverton	municipal	us-or:city-silverton			PUBLIC	Silverton
+us-or:city-sisters	municipal	us-or:city-sisters			PUBLIC	Sisters
+us-or:city-sodaville	municipal	us-or:city-sodaville			PUBLIC	Sodaville
+us-or:city-spray	municipal	us-or:city-spray			PUBLIC	Spray
+us-or:city-springfield	municipal	us-or:city-springfield			PUBLIC	Springfield
+us-or:city-st-helens	municipal	us-or:city-st-helens			PUBLIC	St. Helens
+us-or:city-st-paul	municipal	us-or:city-st-paul			PUBLIC	St. Paul
+us-or:city-stanfield	municipal	us-or:city-stanfield			PUBLIC	Stanfield
+us-or:city-stayton	municipal	us-or:city-stayton			PUBLIC	Stayton
+us-or:city-sublimity	municipal	us-or:city-sublimity			PUBLIC	Sublimity
+us-or:city-summerville	municipal	us-or:city-summerville			PUBLIC	Summerville
+us-or:city-sumpter	municipal	us-or:city-sumpter			PUBLIC	Sumpter
+us-or:city-sutherlin	municipal	us-or:city-sutherlin			PUBLIC	Sutherlin
+us-or:city-sweet-home	municipal	us-or:city-sweet-home			PUBLIC	Sweet Home
+us-or:city-talent	municipal	us-or:city-talent			PUBLIC	Talent
+us-or:city-tangent	municipal	us-or:city-tangent			PUBLIC	Tangent
+us-or:city-the-dalles	municipal	us-or:city-the-dalles			PUBLIC	The Dalles
+us-or:city-tigard	municipal	us-or:city-tigard			PUBLIC	Tigard
+us-or:city-tillamook	municipal	us-or:city-tillamook			PUBLIC	Tillamook
+us-or:city-toledo	municipal	us-or:city-toledo			PUBLIC	Toledo
+us-or:city-troutdale	municipal	us-or:city-troutdale			PUBLIC	Troutdale
+us-or:city-tualatin	municipal	us-or:city-tualatin			PUBLIC	Tualatin
+us-or:city-turner	municipal	us-or:city-turner			PUBLIC	Turner
+us-or:city-ukiah	municipal	us-or:city-ukiah			PUBLIC	Ukiah
+us-or:city-umatilla	municipal	us-or:city-umatilla			PUBLIC	Umatilla
+us-or:city-union	municipal	us-or:city-union			PUBLIC	Union
+us-or:city-unity	municipal	us-or:city-unity			PUBLIC	Unity
+us-or:city-vale	municipal	us-or:city-vale			PUBLIC	Vale
+us-or:city-veneta	municipal	us-or:city-veneta			PUBLIC	Veneta
+us-or:city-vernonia	municipal	us-or:city-vernonia			PUBLIC	Vernonia
+us-or:city-waldport	municipal	us-or:city-waldport			PUBLIC	Waldport
+us-or:city-wallowa	municipal	us-or:city-wallowa			PUBLIC	Wallowa
+us-or:city-warrenton	municipal	us-or:city-warrenton			PUBLIC	Warrenton
+us-or:city-wasco	municipal	us-or:city-wasco			PUBLIC	Wasco
+us-or:city-waterloo	municipal	us-or:city-waterloo			PUBLIC	Waterloo
+us-or:city-west-linn	municipal	us-or:city-west-linn			PUBLIC	West Linn
+us-or:city-westfir	municipal	us-or:city-westfir			PUBLIC	Westfir
+us-or:city-weston	municipal	us-or:city-weston			PUBLIC	Weston
+us-or:city-wheeler	municipal	us-or:city-wheeler			PUBLIC	Wheeler
+us-or:city-willamina	municipal	us-or:city-willamina			PUBLIC	Willamina
+us-or:city-wilsonville	municipal	us-or:city-wilsonville			PUBLIC	Wilsonville
+us-or:city-winston	municipal	us-or:city-winston			PUBLIC	Winston
+us-or:city-wood-village	municipal	us-or:city-wood-village			PUBLIC	Wood Village
+us-or:city-woodburn	municipal	us-or:city-woodburn			PUBLIC	Woodburn
+us-or:city-yachats	municipal	us-or:city-yachats			PUBLIC	Yachats
+us-or:city-yamhill	municipal	us-or:city-yamhill			PUBLIC	Yamhill
+us-or:city-yoncalla	municipal	us-or:city-yoncalla			PUBLIC	Yoncalla
