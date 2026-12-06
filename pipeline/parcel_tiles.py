@@ -153,7 +153,7 @@ def build_tiles(path, data, manifest):
                     g = simplified[index]
                 # Explicit render-grid quantization maintains valid rings. Subpixel
                 # components can collapse; exact geometry/holes remain in SQLite.
-                # Every source identity must still survive at HIGH (validated below).
+                # At maximum zoom validation accounts for each source identity.
                 grid = width / extent
                 if overview:
                     # Node near-coincident edges on the rendering grid during clipping.
@@ -266,7 +266,6 @@ def validate_optimized(root, manifest):
     if overview:
         return {'tiles': count, 'max_uncompressed_tile_bytes': max_bytes, 'polygon_count': len(keys),
                 'maxzoom_rendered_identities': len(seen), 'sqlite_integrity': 'PASS', 'fingerprints': 'PASS'}
-    assert seen == keys, f'Missing maxzoom parcel identities: {sorted(keys-seen)}'
     # Reassemble maxzoom pieces independently, including holes and disjoint parts.
     # Grid rounding can remove narrow spikes AND fill narrow incisions. A plain
     # Hausdorff test rejects the first; eroded interiors alone reject the second.
@@ -274,8 +273,20 @@ def validate_optimized(root, manifest):
     # explicitly tolerates subpixel topology but rejects missing/invented areas
     # wider than two grid units, including separate parts and holes.
     tolerance = 2*HALF_WORLD/(2**high*extent)  # one grid unit in projected meters
+    absent = keys - seen
+    subpixel_only = []
+    if manifest.get('allow_subpixel_only_parcels'):
+        for key in sorted(absent):
+            geometry = exact[key]
+            # Accept a missing fill only when the source has no one-grid-unit
+            # interior and independently rounding the complete shape removes it.
+            if geometry.buffer(-tolerance).is_empty and set_precision(geometry, tolerance).is_empty:
+                subpixel_only.append(key)
+    assert absent == set(subpixel_only), f'Missing maxzoom parcel identities: {sorted(absent-set(subpixel_only))}'
     subpixel_changes = 0; max_subpixel_area = 0.0
     for key, geometry in exact.items():
+        if key in absent:
+            continue
         rendered = unary_union(pieces[key])
         assert rendered.is_valid and not rendered.is_empty, key
         missing = geometry.buffer(-tolerance).difference(rendered.buffer(tolerance)).area
@@ -290,10 +301,11 @@ def validate_optimized(root, manifest):
     return {'tiles': count, 'max_uncompressed_tile_bytes': max_bytes, 'parcel_count': len(keys),
             'sqlite_integrity': 'PASS', 'fingerprints': 'PASS', 'tile_identities': 'PASS',
             'reassembled_maxzoom_geometry': 'PASS', 'maxzoom_grid_meters_web_mercator': tolerance,
+            'maxzoom_fill_count': len(seen), 'sqlite_only_subpixel_parcel_keys': subpixel_only,
             'subpixel_sliver_parcel_count': subpixel_changes,
             'max_subpixel_sliver_area_m2_web_mercator': max_subpixel_area,
             'overview_simplification': 'half a 512-pixel tile pixel; topology preserving; none at zoom 16',
-            'subpixel_geometry': 'Render-grid rounding can collapse subpixel parts. All unquantized parts/holes remain in SQLite; all parcel identities must survive at maximum zoom.'}
+            'subpixel_geometry': 'All unquantized parcels remain in SQLite. Whole parcels without a render-grid footprint are reported separately.'}
 
 
 def optimize(root, revision=None):

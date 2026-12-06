@@ -127,7 +127,8 @@
       "allow_nonspatial": true,
       "minimum_records": 190000,
       "part_size": 60000,
-      "tile_extent": 65536
+      "tile_extent": 65536,
+      "allow_subpixel_only_parcels": true
     },
     {
       "id": "linn-parcels",

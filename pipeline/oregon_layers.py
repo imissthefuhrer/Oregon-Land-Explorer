@@ -453,6 +453,8 @@ def publish_package(config, output, boundary, revision, data, audit, report, suf
         manifest['land_relation'] = config['land_relation']
     if 'tile_extent' in config:
         manifest['tile_extent'] = config['tile_extent']
+    if config.get('allow_subpixel_only_parcels'):
+        manifest['allow_subpixel_only_parcels'] = True
     edits = report['source_editing_info'] or {}
     if edits.get('dataLastEditDate'):
         manifest['source_updated_at'] = datetime.fromtimestamp(edits['dataLastEditDate'] / 1000, timezone.utc).isoformat()
