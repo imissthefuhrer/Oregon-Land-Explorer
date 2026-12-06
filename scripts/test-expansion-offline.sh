@@ -20,6 +20,9 @@ for archive in "$@"; do
     grep -F 'OK (1 test)' "output/import-${archive##*/}.txt"
 done
 for points in output/points/*.points.json; do copy_to_app "$points"; done
+if [[ ${OLE_TEN_COUNTIES:-false} == true ]]; then
+    copy_to_app output/runtime/ownership-v0100.olerules
+fi
 test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
 adb shell am instrument -w -r -e class "$test#inspectOffline" -e tenCounties "${OLE_TEN_COUNTIES:-false}" "$runner" |
     tee output/expansion-device.txt

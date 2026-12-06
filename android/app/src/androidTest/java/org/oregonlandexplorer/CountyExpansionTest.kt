@@ -43,6 +43,15 @@ class CountyExpansionTest {
             assertTrue(available.containsAll(originalCounties + newCounties))
             assertEquals(6, region.publicLandPackages.size)
             assertEquals(115870, region.ownerPackages.single().manifest.getInt("owner_count"))
+            val signedUpdate = input.resolve("ownership-v0100.olerules")
+            signedUpdate.inputStream().use { OwnershipRules.install(context, it) }
+            assertEquals(18L, OwnershipRules.revision)
+            val canonical = OwnershipRules.resolver.recognize("Confederated Tribes of the Grand Ronde Community of Oregon")
+            assertEquals("tribe:confederated-tribes-of-the-grand-ronde-community-of-oregon", canonical.id)
+            assertEquals(canonical.id,
+                OwnershipRules.resolver.recognize("CONFEDERATED TRIBES OF THE GRAND RONDE C").id)
+            assertEquals(canonical.id,
+                OwnershipRules.resolver.recognize("CONFEDERATED TRIBES OF GRAND RONDE COMM").id)
         }
         val requested = fixtures.map { it.getString("county") }.toSet()
         assertTrue(available.containsAll(requested))
@@ -80,7 +89,15 @@ class CountyExpansionTest {
                 fail("Map or parcel highlight did not settle")
             }
             await { it.ready && it.mapReadyMs > 0 }
-            val tests = fixtures.map { point(it.getJSONArray("points").getJSONObject(2)) }
+            val boundaryPoints = fixtures.associate {
+                it.getString("county") to point(it.getJSONArray("points").getJSONObject(2))
+            }
+            val crossingOrder = listOf("41053", "41071", "41067", "41043", "41003")
+            val tests = crossingOrder.mapNotNull(boundaryPoints::get)
+            if (args.getString("tenCounties") == "true") {
+                assertTrue(boundaryPoints.getValue("41053").distanceTo(boundaryPoints.getValue("41071")) < 3000)
+                assertTrue(boundaryPoints.getValue("41043").distanceTo(boundaryPoints.getValue("41003")) < 4000)
+            }
             repeat(3) {
                 for (tap in tests) {
                     val exact = region.select(tap.latitude, tap.longitude)
