@@ -1,0 +1,32 @@
+name: Expansion ownership rules for the existing app
+on:
+  push:
+    branches: [feat/five-county-expansion-v0.10.0]
+    paths: ['regions/ownership-v0100-labels.json', 'pipeline/ownership/extend_rules.py']
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12', cache: pip, cache-dependency-path: pipeline/requirements.txt}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - run: python -m pip install -r pipeline/requirements.txt
+      - name: Verify approved identities and sign a rules-only update
+        env:
+          OLE_SIGNING_KEY: ${{ secrets.OLE_SIGNING_KEY }}
+          OLE_STORE_PASSWORD: ${{ secrets.OLE_STORE_PASSWORD }}
+        run: |
+          mkdir -p output
+          python -m pipeline.ownership.extend_rules regions/ownership-v0100-labels.json output/ownership-v0100.tsv
+          test -n "$OLE_SIGNING_KEY"
+          export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
+          printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
+          java pipeline/ownership/SignRules.java output/ownership-v0100.tsv 18 output/ownership-v0100.olerules
+          (cd output && sha256sum ownership-v0100.* > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with: {name: signed-ownership-rules-v0.10.0, path: output/, retention-days: 90, if-no-files-found: error}

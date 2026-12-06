@@ -82,10 +82,13 @@ def extract(config, boundary=None):
     def fetch(batch):
         params = dict(where='1=1', objectIds=','.join(map(str, batch)), outFields=','.join(requested),
                       outSR=4326, returnGeometry='true', returnZ='false', returnM='false', f='geojson')
+        if config.get('where_ids'):
+            params['where'] = f"{oid} IN ({params.pop('objectIds')})"
         try:
             response = request(query, **params)
         except RuntimeError as error:
-            if 'Unable to perform query operation' not in str(error):
+            if not any(message in str(error) for message in ('Unable to perform query operation',
+                                                              'Failed to execute query')):
                 raise
             # Retry through the publisher's equivalent MapServer if its FeatureServer rejects the query.
             if alternate_query:

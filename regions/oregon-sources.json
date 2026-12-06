@@ -163,6 +163,7 @@
       "minimum_records": 35000,
       "request_batch_size": 60,
       "request_workers": 3,
+      "where_ids": true,
       "party_source": {
         "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/MapServer/0",
         "alternate_url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/FeatureServer/0",
