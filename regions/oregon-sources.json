@@ -10,7 +10,11 @@
       "url": "https://services3.arcgis.com/I2eWXOndpF9m8oKC/ArcGIS/rest/services/Taxlots_CMap/FeatureServer/0",
       "publisher": "Clackamas County GIS",
       "terms": "https://www.clackamas.us/cmap",
-      "fields": {"TAXLOT": "TLNO", "parcel_number": "PARCEL_NUMBER", "ACRES": "MAPACRES"},
+      "fields": {
+        "TAXLOT": "TLNO",
+        "parcel_number": "PARCEL_NUMBER",
+        "ACRES": "MAPACRES"
+      },
       "minimum_records": 100000
     },
     {
@@ -23,7 +27,12 @@
       "terms": "https://maps.co.lincoln.or.us/limitations.html",
       "wfs_type": "ms:Taxlots_selection",
       "wfs_id": "ogc_fid",
-      "fields": {"TAXLOT": "parcelid", "TAXACCT": "propertyid", "ACRES": "taxlotacre", "OWNERNAME": "ownname"},
+      "fields": {
+        "TAXLOT": "parcelid",
+        "TAXACCT": "propertyid",
+        "ACRES": "taxlotacre",
+        "OWNERNAME": "ownname"
+      },
       "minimum_records": 25000
     },
     {
@@ -35,7 +44,11 @@
       "publisher": "Tillamook County GIS",
       "tile_extent": 32768,
       "terms": "https://www.tillamookcounty.gov/970/Geographical-Information-Systems-GIS",
-      "fields": {"TAXLOT": "MapTaxlot", "TAXACCT": "PRIMACCNUM", "ACRES": "TaxlotAcre"},
+      "fields": {
+        "TAXLOT": "MapTaxlot",
+        "TAXACCT": "PRIMACCNUM",
+        "ACRES": "TaxlotAcre"
+      },
       "reported_owner_source": {
         "url": "https://services.arcgis.com/uUvqNMGPm7axC2dD/arcgis/rest/services/Tilllamook_Taxlot_Owners/FeatureServer/0",
         "publisher": "Public Tillamook Taxlot Owners layer on ArcGIS Online",
@@ -53,9 +66,109 @@
       "url": "https://delta.co.clatsop.or.us/server/rest/services/Taxlots/FeatureServer/1",
       "publisher": "Clatsop County GIS",
       "terms": "https://www.clatsopcounty.gov/597/Geographic-Information-Systems",
-      "fields": {"TAXLOT": "TAXLOTKEY", "TAXACCT": "ACCOUNT_ID", "OWNERNAME": "OWNER_LINE"},
+      "fields": {
+        "TAXLOT": "TAXLOTKEY",
+        "TAXACCT": "ACCOUNT_ID",
+        "OWNERNAME": "OWNER_LINE"
+      },
       "allow_nonspatial": true,
       "minimum_records": 15000
+    },
+    {
+      "id": "polk-parcels",
+      "name": "Polk County parcels",
+      "county": "41053",
+      "county_name": "Polk",
+      "url": "https://maps.co.polk.or.us/download/PolkCountyShapefiles.zip",
+      "publisher": "Polk County GIS and Assessment & Taxation",
+      "terms": "https://www.polkcountyor.gov/237/GIS-Data-Services",
+      "minimum_records": 34000,
+      "bulk_driver": "polk-roll",
+      "roll_url": "https://maps.co.polk.or.us/download/POLKORCATSCSV2026.zip",
+      "fields": {
+        "TAXLOT": "MapTaxlot",
+        "TAXACCT": "PrimAccNum",
+        "ACRES": "TaxlotAcre"
+      }
+    },
+    {
+      "id": "yamhill-parcels",
+      "name": "Yamhill County parcels",
+      "county": "41071",
+      "county_name": "Yamhill",
+      "url": "https://services6.arcgis.com/toubSXwoan3LMhOW/arcgis/rest/services/AT_Taxlots/FeatureServer/1",
+      "publisher": "Yamhill County Assessment & Taxation",
+      "terms": "https://www.yamhillcounty.gov/162/Geographic-Info-Systems",
+      "fields": {
+        "TAXLOT": "maptaxlot",
+        "TAXACCT": "acctnbr",
+        "ACRES": "parcel_acres",
+        "OWNERNAME": "owner1",
+        "OWNER_SECONDARY": "owner2",
+        "OWNER_ADDITIONAL": "owner3"
+      },
+      "allow_nonspatial": true,
+      "minimum_records": 47000
+    },
+    {
+      "id": "washington-parcels",
+      "name": "Washington County parcels",
+      "county": "41067",
+      "county_name": "Washington",
+      "url": "https://pappgiswa1.co.washington.or.us/arcgispub/rest/services/Urban_Services_Plan_Framework/Urban_Services_Framework/FeatureServer/151",
+      "publisher": "Washington County Assessment & Taxation GIS",
+      "terms": "https://www.washingtoncountyor.gov/at/cartography/cartography-faq",
+      "fields": {
+        "TAXLOT": "TLID",
+        "TAXACCT": "ACCOUNT",
+        "ACRES": "A_T_ACRES",
+        "OWNERNAME": "OWNERNAME"
+      },
+      "allow_nonspatial": true,
+      "minimum_records": 190000,
+      "part_size": 60000
+    },
+    {
+      "id": "linn-parcels",
+      "name": "Linn County parcels",
+      "county": "41043",
+      "county_name": "Linn",
+      "url": "https://services9.arcgis.com/PqtMqei1mqyJiBzd/arcgis/rest/services/taxlots/FeatureServer/0",
+      "publisher": "Linn County GIS and Assessment & Taxation",
+      "terms": "https://apps.co.linn.or.us/webmap/data.asp",
+      "fields": {
+        "TAXLOT": "PIN",
+        "TAXACCT": "ACTNUM",
+        "ACRES": "TaxlotAcre"
+      },
+      "allow_nonspatial": true,
+      "minimum_records": 53000
+    },
+    {
+      "id": "benton-parcels",
+      "name": "Benton County parcels",
+      "county": "41003",
+      "county_name": "Benton",
+      "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotService/FeatureServer/189",
+      "publisher": "Benton County GIS and Assessment",
+      "terms": "https://assessment.bentoncountyor.gov/property-account-search/",
+      "fields": {
+        "TAXLOT": "MapTaxlot",
+        "ORTAXLOT": "ORTaxlot",
+        "ACRES": "TaxlotAcre"
+      },
+      "allow_nonspatial": true,
+      "minimum_records": 35000,
+      "party_source": {
+        "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/FeatureServer/0",
+        "fields": {
+          "TAXLOT": "MapTaxlot",
+          "ORTAXLOT": "ORTaxlot",
+          "TAXACCT": "Account_Num",
+          "OWNERNAME": "Party_Name"
+        },
+        "minimum_records": 100000
+      }
     },
     {
       "id": "oregon-blm",
@@ -65,7 +178,10 @@
       "terms": "https://www.blm.gov/about/open-government",
       "land_relation": "management",
       "where": "PROPERTY_STATUS = 'BLM'",
-      "fields": {"agency": "PROPERTY_STATUS", "classification": "FEDERAL_STATUS"}
+      "fields": {
+        "agency": "PROPERTY_STATUS",
+        "classification": "FEDERAL_STATUS"
+      }
     },
     {
       "id": "oregon-blm-fee",
@@ -76,7 +192,11 @@
       "land_relation": "surface-ownership",
       "partition_large_records": true,
       "where": "Category = 'Fee' AND Own_Type = 'FED' AND Own_Name = 'BLM' AND State_Nm = 'OR'",
-      "fields": {"agency": "Own_Name", "site": "Unit_Nm", "classification": "Category"}
+      "fields": {
+        "agency": "Own_Name",
+        "site": "Unit_Nm",
+        "classification": "Category"
+      }
     },
     {
       "id": "oregon-parks",
@@ -86,7 +206,10 @@
       "terms": "https://maps.prd.state.or.us/arcgis/rest/services/Land_ownership/Oregon_State_Parks/FeatureServer",
       "land_relation": "owned-or-managed",
       "agency": "Oregon Parks and Recreation Department",
-      "fields": {"site": "FULL_NAME", "classification": "DESIGNATION"}
+      "fields": {
+        "site": "FULL_NAME",
+        "classification": "DESIGNATION"
+      }
     },
     {
       "id": "oregon-state-land-inventory",
@@ -96,7 +219,11 @@
       "terms": "https://maps.dsl.state.or.us/arcgis/rest/services/SlisPublic/MapServer/0",
       "land_relation": "surface-ownership",
       "where": "SurfOwner IS NOT NULL AND SurfOwner <> ''",
-      "fields": {"agency": "SurfOwner", "site": "SiteName", "classification": "CurrentUse"}
+      "fields": {
+        "agency": "SurfOwner",
+        "site": "SiteName",
+        "classification": "CurrentUse"
+      }
     },
     {
       "id": "oregon-odf-management",
@@ -106,7 +233,11 @@
       "terms": "https://gisapps.odf.oregon.gov/data/metadata/LandManagementDictionary.pdf",
       "land_relation": "management",
       "where": "LandManagerCategory IN ('Federal (BLM)', 'Federal (Other)', 'Federal (USFS)', 'Federal (USFWS)', 'Local Government', 'State Government')",
-      "fields": {"agency": "LandManager", "classification": "LandManagerCategory", "fee_title_holder": "FeeTitleHolder"}
+      "fields": {
+        "agency": "LandManager",
+        "classification": "LandManagerCategory",
+        "fee_title_holder": "FeeTitleHolder"
+      }
     },
     {
       "id": "oregon-usfs",
@@ -117,7 +248,11 @@
       "land_relation": "surface-ownership",
       "agency": "USDA Forest Service",
       "where": "ownerclassification = 'USDA FOREST SERVICE' AND status IN ('Acquired', 'Reserved Public Domain')",
-      "fields": {"site": "nfslandunitname", "classification": "status", "source_record_id": "surfaceownershipid"}
+      "fields": {
+        "site": "nfslandunitname",
+        "classification": "status",
+        "source_record_id": "surfaceownershipid"
+      }
     }
   ]
 }

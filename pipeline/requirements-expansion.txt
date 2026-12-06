@@ -1,0 +1,3 @@
+-r requirements.txt
+pyogrio==0.13.0
+pyproj==3.8.0

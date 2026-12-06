@@ -15,7 +15,7 @@ from shapely.ops import unary_union
 
 from .county import digest, repair, request, write
 from .packages import finish
-from .parcels import fingerprint
+from .parcels import FIELDS, fingerprint
 from .parcel_tiles import CELL_SCALE, build_database, build_tiles, compact, validate_optimized
 
 CONFIG = Path('regions/oregon-sources.json')
@@ -33,6 +33,9 @@ def inventory(url, filters):
 
 
 def extract(config, boundary=None):
+    if config.get('bulk_driver') == 'polk-roll':
+        from .polk_bulk import extract as extract_bulk
+        return extract_bulk(config, boundary)
     if config.get('wfs_type'):
         from .lincoln_wfs import extract as extract_wfs
         return extract_wfs(config, boundary)
@@ -218,6 +221,57 @@ def report_owner_snapshot(config, boundary, data, report):
     print(f"{config['id']}: {matches} historical owner matches", flush=True)
 
 
+def enrich_party_records(config, boundary, data, report):
+    """Join the county's party view by its two tax-lot keys and matching geometry."""
+    party = config['party_source']
+    rows, _, meta = extract({**config, **party}, boundary)
+    def identity(feature):
+        props = feature['properties']
+        return tuple(str(props.get(k) or '').strip().upper() for k in ('TAXLOT', 'ORTAXLOT'))
+    by_lot = defaultdict(list)
+    for row in rows['features']:
+        key = identity(row)
+        if all(key):
+            by_lot[key].append(row)
+    ambiguous = owner_count = multiple = 0
+    for row in data['features']:
+        key = identity(row)
+        if not all(key) or key not in by_lot:
+            continue
+        primary = shape(row['geometry'])
+        names, accounts = set(), set()
+        for party in by_lot[key]:
+            other = shape(party['geometry'])
+            if not primary.equals_exact(other, tolerance=2e-7, normalize=True) and (
+                primary.boundary.hausdorff_distance(other.boundary) > 5e-7 or
+                primary.symmetric_difference(other).area > min(primary.area, other.area) * .01
+            ):
+                ambiguous += 1
+                continue
+            props = party['properties']
+            if props.get('OWNERNAME'):
+                names.add(props['OWNERNAME'])
+            if props.get('TAXACCT'):
+                accounts.add(str(props['TAXACCT']))
+        if not names:
+            continue
+        props = row['properties']
+        props['owner_source'] = config['party_source']['url']
+        if len(accounts) == 1:
+            props['TAXACCT'] = next(iter(accounts))
+        if len(names) == 1:
+            props['OWNERNAME'] = next(iter(names))
+            props['owner_data_status'] = 'County owner-party record matched by tax-lot keys and polygon.'
+            owner_count += 1
+        else:
+            props['OWNER_PARTIES'] = sorted(names)
+            props['owner_data_status'] = 'County owner-party records report multiple parties for this polygon: ' + '; '.join(sorted(names))
+            multiple += 1
+    report.update(owner_count=owner_count, multiple_owner_parcels=multiple,
+                  ownership_geometry_mismatches=ambiguous, party_source_inventory=meta['inventory_count'])
+
+
+
 def boundaries(config):
     field = config['county_boundary_field']
     result = request(config['county_boundary'] + '/query', where='fips_code BETWEEN 41001 AND 41071', outSR=4326,
@@ -280,8 +334,41 @@ def build(config, output, boundary, revision):
     data, audit, report = extract(config, boundary)
     if 'reported_owner_source' in config:
         report_owner_snapshot(config, boundary, data, report)
-    root = output / config['id']
-    root.mkdir(parents=True)
+    if 'party_source' in config:
+        original_attributes = {f['id']: {key: f['properties'].get(key) for key in FIELDS}
+                               for f in data['features']}
+        enrich_party_records(config, boundary, data, report)
+        for feature in data['features']:
+            key = str(feature['id'])
+            original = audit[key]
+            audit[key] = {**(original if isinstance(original, dict) else {'source_sha256': original}),
+                          'source_properties': original_attributes[feature['id']],
+                          'display_sha256': fingerprint(feature)}
+    parts = parcel_parts(data['features'], config.get('part_size', len(data['features'])))
+    reports = [publish_package(config, output, boundary, revision,
+                {**data, 'features': rows}, {str(f['id']): audit[str(f['id'])] for f in rows}, report,
+                f"-{i:02}" if len(parts) > 1 else "") for i, rows in enumerate(parts, 1)]
+    if len(parts) > 1:
+        write(output / (config['id'] + '-coverage.json'), {**report, 'packages': reports})
+
+
+def parcel_parts(rows, maximum):
+    if len(rows) <= maximum:
+        return [rows]
+    points = [shape(row['geometry']).representative_point() for row in rows]
+    # Split on the longer physical dimension, without cutting parcel polygons or their IDs.
+    x = [p.x for p in points]
+    y = [p.y for p in points]
+    axis = x if (max(x) - min(x)) * .71 > max(y) - min(y) else y
+    rows = [r for _, r in sorted(zip(axis, rows), key=lambda pair: (pair[0], pair[1]['id']))]
+    middle = len(rows) // 2
+    return parcel_parts(rows[:middle], maximum) + parcel_parts(rows[middle:], maximum)
+
+
+def publish_package(config, output, boundary, revision, data, audit, report, suffix):
+    package_id = config['id'] + suffix
+    root = output / package_id
+    root.mkdir(parents=True, exist_ok=True)
     public = 'land_relation' in config
     kind = 'public-land' if public else 'parcels'
     bounds = [shape(f['geometry']).bounds for f in data['features']]
@@ -296,12 +383,13 @@ def build(config, output, boundary, revision):
     write(output / (config['id'] + '-coverage.json'), report)
     print(f"{config['id']}: downloaded {report['record_count']} source polygons", flush=True)
     manifest = {
-        'id': config['id'], 'name': config['name'], 'kind': kind, 'bbox': bbox,
+        'id': package_id, 'name': config['name'] + (f" · Part {int(suffix[1:])}" if suffix else ""), 'kind': kind, 'bbox': bbox,
         'county': config.get('county', '41000'), 'revision': revision,
         'extracted_at': report['retrieved_at'], 'parcel_source': config['url'],
         'attribution': config['publisher'] + ' · ' + config['terms'],
         'minzoom': 8 if public else 12, 'maxzoom': 13 if public else 16,
-        'parcel_schema': 'oregon-parcels-v2', 'parcel_count': len(data['features']), 'owner_count': report['owner_count'],
+        'parcel_schema': 'oregon-parcels-v2', 'parcel_count': len(data['features']),
+        'owner_count': sum(bool(f['properties'].get('OWNERNAME')) for f in data['features']),
         'source_namespace': config['id'], 'identity_strategy': 'source-objectid-v1'
     }
     if public:
@@ -318,8 +406,11 @@ def build(config, output, boundary, revision):
     validation = validate_optimized(root, manifest)
     write(root / 'parcel-validation.json', validation)
     finish(root, manifest, kind, schema_version=3)
-    write(output / (config['id'] + '-coverage.json'), {**report, **validation})
-    print(f"{config['id']}: {report['record_count']} verified source polygons", flush=True)
+    if not suffix:
+        write(output / (config['id'] + '-coverage.json'), {**report, **validation})
+    print(f"{package_id}: {len(data['features'])} verified source polygons", flush=True)
+    return {'id': package_id, 'parcel_count': manifest['parcel_count'], 'owner_count': manifest['owner_count'],
+            'bbox': bbox, 'validation': validation}
 
 
 def main():

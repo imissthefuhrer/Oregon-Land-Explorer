@@ -223,8 +223,11 @@ def validate_optimized(root, manifest):
             assert fingerprint(f) == (record['display_sha256'] if isinstance(record, dict) else record)
             g = shape(f['geometry']); assert g.is_valid and not g.is_empty
             if isinstance(record, dict):
-                assert fingerprint({**f, 'geometry': record['source_geometry']}) == record['source_sha256']
-                assert g.boundary.difference(shape(record['source_geometry']).boundary.buffer(1e-7)).length <= 1e-7
+                source_geometry = record.get('source_geometry', f['geometry'])
+                source_properties = record.get('source_properties', f['properties'])
+                assert fingerprint({'geometry': source_geometry, 'properties': source_properties}) == record['source_sha256']
+                if 'source_geometry' in record:
+                    assert g.boundary.difference(shape(source_geometry).boundary.buffer(1e-7)).length <= 1e-7
             b = db.execute('SELECT west,south,east,north FROM parcel_bounds WHERE id=?', (id,)).fetchone()
             w,s,e,n = g.bounds
             assert b and b[0] <= w and b[1] <= s and b[2] >= e and b[3] >= n

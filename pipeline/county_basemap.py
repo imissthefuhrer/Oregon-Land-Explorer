@@ -28,16 +28,17 @@ def main():
     area = parser.add_mutually_exclusive_group()
     area.add_argument('--clackamas', action='store_true', help='Continuous outdoor coverage for the four-county expansion')
     area.add_argument('--north-coast', action='store_true', help='Shared outdoor coverage for the three North Coast counties')
+    area.add_argument('--county', choices=('polk', 'linn', 'benton'), help='Outdoor coverage for one expansion county')
     args = parser.parse_args()
-    id = 'north-coast-outdoors' if args.north_coast else 'north-willamette-outdoors' if args.clackamas else 'marion-outdoors'
-    work=Path('work') / (id if args.clackamas or args.north_coast else 'county-vector');work.mkdir(parents=True,exist_ok=True)
+    id = f'{args.county}-outdoors' if args.county else 'north-coast-outdoors' if args.north_coast else 'north-willamette-outdoors' if args.clackamas else 'marion-outdoors'
+    work=Path('work') / (id if args.clackamas or args.north_coast or args.county else 'county-vector');work.mkdir(parents=True,exist_ok=True)
     output=Path('output/county-basemap');root=output/id;root.mkdir(parents=True,exist_ok=True)
-    if args.clackamas or args.north_coast:
+    if args.clackamas or args.north_coast or args.county:
         from shapely.ops import unary_union
         from .oregon_layers import CONFIG, boundaries
         source_config=json.loads(CONFIG.read_text())
         counties=boundaries(source_config)
-        names = ('lincoln', 'tillamook', 'clatsop') if args.north_coast else ('clackamas','marion','washington','yamhill')
+        names = (args.county,) if args.county else ('lincoln', 'tillamook', 'clatsop') if args.north_coast else ('clackamas','marion','washington','yamhill')
         county=unary_union([counties[name] for name in names])
         boundary_source=source_config['county_boundary']
         from shapely.geometry import mapping
@@ -57,8 +58,14 @@ def main():
             {'name': 'Oregon Coast forest roads', 'bbox': [-123.92, 44.97, -123.68, 45.12],
              'required_classes': ['roads:track']},
         ])
+    if args.county:
+        config.update(name=f'{args.county.title()} County outdoor basemap', targets=[
+            {'name': f'{args.county.title()} County mapped outdoor features', 'bbox': bounds,
+             'required_classes': ['roads:track', 'roads:footway', 'water:water']},
+        ])
     url=os.environ.get('OLE_OSM_SOURCE','https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf')
     allowed={'https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf':'Geofabrik Oregon',
+             'https://download.geofabrik.de/north-america/us/oregon/oregon-latest.osm.pbf':'Geofabrik Oregon',
              'https://download.openstreetmap.fr/extracts/north-america/us-west.osm.pbf':'OpenStreetMap France US West'}
     assert url in allowed, 'Choose an explicitly supported public OSM bulk provider'
     provider=allowed[url]
