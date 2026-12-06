@@ -159,6 +159,8 @@
       },
       "allow_nonspatial": true,
       "minimum_records": 35000,
+      "request_batch_size": 60,
+      "request_workers": 3,
       "party_source": {
         "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/FeatureServer/0",
         "fields": {

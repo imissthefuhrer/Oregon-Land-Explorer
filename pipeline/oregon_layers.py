@@ -74,8 +74,16 @@ def extract(config, boundary=None):
     polygon_duplicates = 0
 
     def fetch(batch):
-        response = request(query, where='1=1', objectIds=','.join(map(str, batch)), outFields=','.join(requested),
-                           outSR=4326, returnGeometry='true', returnZ='false', returnM='false', f='geojson')
+        params = dict(where='1=1', objectIds=','.join(map(str, batch)), outFields=','.join(requested),
+                      outSR=4326, returnGeometry='true', returnZ='false', returnM='false', f='geojson')
+        try:
+            response = request(query, **params)
+        except RuntimeError as error:
+            if len(batch) == 1 or 'Unable to perform query operation' not in str(error):
+                raise
+            # Some county services fail on a geometry-heavy result without marking it truncated.
+            middle = len(batch) // 2
+            return fetch(batch[:middle]) + fetch(batch[middle:])
         rows = response['features']
         returned = [row['properties'][oid] for row in rows]
         if not response.get('exceededTransferLimit') and len(returned) == len(batch) and set(returned) == set(batch):
@@ -87,8 +95,8 @@ def extract(config, boundary=None):
         return fetch(batch[:midpoint]) + fetch(batch[midpoint:])
 
     # Keep IDs and requests small, including across ArcGIS Online and Enterprise gateways.
-    size = min(100, metadata.get('maxRecordCount') or 100)
-    with ThreadPoolExecutor(max_workers=4) as workers:
+    size = min(config.get('request_batch_size', 100), metadata.get('maxRecordCount') or 100)
+    with ThreadPoolExecutor(max_workers=config.get('request_workers', 4)) as workers:
         for start in range(0, len(ids), size * 16):
             batches = [ids[i:i + size] for i in range(start, min(start + size * 16, len(ids)), size)]
             for rows in workers.map(fetch, batches):

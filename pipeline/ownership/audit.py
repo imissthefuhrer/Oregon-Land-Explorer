@@ -311,7 +311,7 @@ def verify_release_rules(bridge):
             raise ValueError("Ownership configuration failed the county release checks")
 
 
-def audit(archives, output, rules=RULES, review=None, required_counties=()):
+def audit(archives, output, rules=RULES, review=None, required_counties=(), *, compare_statewide_pairs=True):
     with TemporaryDirectory(prefix="ole-ownership-audit-") as directory, resolver(rules) as bridge:
         verify_release_rules(bridge)
         packages = collect(archives, Path(directory))
@@ -328,13 +328,14 @@ def audit(archives, output, rules=RULES, review=None, required_counties=()):
                     report.inventory(record)
                     land.append(record)
         tree = STRtree([r.geometry for r in land])
-        for index, record in enumerate(land):
-            for other in tree.query(record.geometry, predicate="intersects"):
-                if other <= index:
-                    continue
-                scope = spatial_scope(record.geometry, land[other].geometry, bridge.margin)
-                if scope is not None:
-                    report.pair(record, land[other], scope)
+        if compare_statewide_pairs:
+            for index, record in enumerate(land):
+                for other in tree.query(record.geometry, predicate="intersects"):
+                    if other <= index:
+                        continue
+                    scope = spatial_scope(record.geometry, land[other].geometry, bridge.margin)
+                    if scope is not None:
+                        report.pair(record, land[other], scope)
         found = set()
         for manifest, path in packages.values():
             if manifest.get("kind", "legacy") not in {"parcels", "legacy"}:
@@ -356,6 +357,7 @@ def audit(archives, output, rules=RULES, review=None, required_counties=()):
         result = {"baseline": "08e490221367184a308ff0e6ab5366d67641f10f",
                   "rules_sha256": hashlib.sha256(rules.read_bytes()).hexdigest(),
                   "counties": sorted(found), "statewide_layers": sorted(LAYERS),
+                  "statewide_pairs_included": compare_statewide_pairs,
                   "counts": dict(report.counts), "by_source": report.by_source, "transitions": report.transitions,
                   "review_categories": report.patterns}
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -376,9 +378,12 @@ def main():
     parser.add_argument("--review", type=Path, help="Private JSONL including original names and source IDs")
     parser.add_argument("--rules", type=Path, default=RULES)
     parser.add_argument("--county", action="append", default=[])
+    parser.add_argument("--county-comparisons-only", action="store_true",
+                        help="Reuse the statewide inventories and compare only the submitted assessor polygons")
     parser.add_argument("archives", type=Path, nargs="+")
     args = parser.parse_args()
-    audit(args.archives, args.output, args.rules, args.review, args.county)
+    audit(args.archives, args.output, args.rules, args.review, args.county,
+          compare_statewide_pairs=not args.county_comparisons_only)
 
 
 if __name__ == "__main__":

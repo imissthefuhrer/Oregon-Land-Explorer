@@ -65,7 +65,8 @@ def main():
     args = parser.parse_args()
     from .ownership.audit import audit
     report = args.ownership_report or args.output.with_suffix(".ownership-audit.json")
-    audit([*args.archives, *args.public_land], report, review=args.ownership_review, required_counties=[args.fips])
+    audit([*args.archives, *args.public_land], report, review=args.ownership_review,
+          required_counties=[args.fips], compare_statewide_pairs=False)
     build(args.fips, args.output, args.archives)
 
 
