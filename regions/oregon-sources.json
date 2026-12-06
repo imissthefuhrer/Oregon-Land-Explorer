@@ -126,7 +126,8 @@
       },
       "allow_nonspatial": true,
       "minimum_records": 190000,
-      "part_size": 60000
+      "part_size": 60000,
+      "tile_extent": 65536
     },
     {
       "id": "linn-parcels",
@@ -149,7 +150,8 @@
       "name": "Benton County parcels",
       "county": "41003",
       "county_name": "Benton",
-      "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotService/FeatureServer/189",
+      "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotService/MapServer/189",
+      "alternate_url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotService/FeatureServer/189",
       "publisher": "Benton County GIS and Assessment",
       "terms": "https://assessment.bentoncountyor.gov/property-account-search/",
       "fields": {
@@ -162,7 +164,8 @@
       "request_batch_size": 60,
       "request_workers": 3,
       "party_source": {
-        "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/FeatureServer/0",
+        "url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/MapServer/0",
+        "alternate_url": "https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/FeatureServer/0",
         "fields": {
           "TAXLOT": "MapTaxlot",
           "ORTAXLOT": "ORTaxlot",

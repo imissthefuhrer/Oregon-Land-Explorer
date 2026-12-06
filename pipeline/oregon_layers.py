@@ -48,6 +48,12 @@ def extract(config, boundary=None):
                        inSR=4326, spatialRel='esriSpatialRelIntersects')
     metadata = request(source)
     oid, ids = inventory(query, filters)
+    alternate_query = config.get('alternate_url')
+    if alternate_query:
+        alternate_query += '/query'
+        if inventory(alternate_query, filters) != (oid, ids):
+            raise ValueError("County's two published ArcGIS endpoints disagree on inventory")
+
     fields = config['fields']
     definitions = {field['name']: field for field in metadata['fields']}
     requested = list(dict.fromkeys([oid, *fields.values()]))
@@ -79,11 +85,21 @@ def extract(config, boundary=None):
         try:
             response = request(query, **params)
         except RuntimeError as error:
-            if len(batch) == 1 or 'Unable to perform query operation' not in str(error):
+            if 'Unable to perform query operation' not in str(error):
                 raise
-            # Some county services fail on a geometry-heavy result without marking it truncated.
-            middle = len(batch) // 2
-            return fetch(batch[:middle]) + fetch(batch[middle:])
+            # Retry through the publisher's equivalent MapServer if its FeatureServer rejects the query.
+            if alternate_query:
+                try:
+                    response = request(alternate_query, **params)
+                except RuntimeError:
+                    response = None
+            else:
+                response = None
+            if response is None:
+                if len(batch) == 1:
+                    raise ValueError(f'County ArcGIS could not return source geometry for ID {batch[0]}') from error
+                middle = len(batch) // 2
+                return fetch(batch[:middle]) + fetch(batch[middle:])
         rows = response['features']
         returned = [row['properties'][oid] for row in rows]
         if not response.get('exceededTransferLimit') and len(returned) == len(batch) and set(returned) == set(batch):
