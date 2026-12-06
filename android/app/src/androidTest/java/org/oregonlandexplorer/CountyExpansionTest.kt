@@ -45,13 +45,15 @@ class CountyExpansionTest {
             assertEquals(115870, region.ownerPackages.single().manifest.getInt("owner_count"))
             val signedUpdate = input.resolve("ownership-v0100.olerules")
             signedUpdate.inputStream().use { OwnershipRules.install(context, it) }
-            assertEquals(18L, OwnershipRules.revision)
+            assertEquals(19L, OwnershipRules.revision)
             val canonical = OwnershipRules.resolver.recognize("Confederated Tribes of the Grand Ronde Community of Oregon")
             assertEquals("tribe:confederated-tribes-of-the-grand-ronde-community-of-oregon", canonical.id)
             assertEquals(canonical.id,
                 OwnershipRules.resolver.recognize("CONFEDERATED TRIBES OF THE GRAND RONDE C").id)
             assertEquals(canonical.id,
                 OwnershipRules.resolver.recognize("CONFEDERATED TRIBES OF GRAND RONDE COMM").id)
+            assertEquals("us-or:oprd", OwnershipRules.resolver.recognize("STATE OF OREGON PRKS/REC DEPT").id)
+            assertEquals("private:prks rec dept llc", OwnershipRules.resolver.recognize("PRKS/REC DEPT LLC").id)
         }
         val requested = fixtures.map { it.getString("county") }.toSet()
         assertTrue(available.containsAll(requested))

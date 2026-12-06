@@ -1,5 +1,7 @@
 """Prepare independently deployable, reviewed public-entity label updates."""
 import argparse
+from collections import defaultdict
+from itertools import product
 import json
 from pathlib import Path
 import re
@@ -13,6 +15,28 @@ CATEGORIES = {'agency', 'county', 'federal', 'municipal', 'public-body', 'state'
 def canonical_phrase(text):
     tokens = re.findall(r'[^\W_]+', unicodedata.normalize('NFKC', text).casefold())
     return ' '.join(t for t in tokens if t != 'the')
+
+
+def agency_variants(public, abbreviations):
+    existing = defaultdict(set)
+    variants = defaultdict(set)
+    for identity, row in public.items():
+        for label in row[6].split('|'):
+            key = canonical_phrase(label)
+            existing[key].add(identity)
+            if row[1] != 'agency' or len(key.split()) < 3:
+                continue
+            tokens = key.split()
+            forms = [tokens]
+            if 'and' in tokens and len(tokens) >= 4:
+                forms.append([word for word in tokens if word != 'and'])
+            for words in forms:
+                for option in product(*[(word, *abbreviations.get(word, ())) for word in words]):
+                    candidate = ' '.join(option)
+                    if candidate != key and len(candidate) >= 12:
+                        variants[candidate].add(identity)
+    return {label: next(iter(identities)) for label, identities in sorted(variants.items())
+            if len(identities) == 1 and not (existing[label] - identities)}
 
 
 def extend(base, approved, output):
@@ -32,6 +56,11 @@ def extend(base, approved, output):
             row = public[update['id']]
             if label not in row[6].split('|'):
                 row[6] += '|' + label
+    generated = agency_variants(public, approved.get('agency_abbreviations', {}))
+    for label, identity in generated.items():
+        row = public[identity]
+        if label not in row[6].split('|'):
+            row[6] += '|' + label
     output.write_text('\n'.join('\t'.join(row) for row in rows) + '\n')
     with resolver(output) as bridge:
         verify_release_rules(bridge)

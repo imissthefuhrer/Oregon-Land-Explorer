@@ -59,6 +59,24 @@ def test_configuration_extension_without_app_code(engine, tmp_path):
         check(expanded, "Example Snow District", "ESD", ("NAMING", "SAME_CANONICAL_ENTITY"))
 
 
+def test_reviewed_agency_abbreviations_keep_private_and_joint_names_separate(tmp_path):
+    from pathlib import Path
+    from pipeline.ownership.extend_rules import agency_variants, extend
+
+    config = json.loads(Path("regions/ownership-v0100-labels.json").read_text())
+    rules = tmp_path / "updated.tsv"
+    extend(audit.RULES, config, rules)
+    with audit.resolver(rules) as bridge:
+        assert bridge.identify(audit.Claim("STATE OF OREGON PRKS/REC DEPT"))[0] == "us-or:oprd"
+        assert bridge.identify(audit.Claim("PRKS/REC DEPT LLC"))[0] == "private:prks rec dept llc"
+        assert bridge.identify(audit.Claim("OREGON DEPT OF TRANS AND EXAMPLE LLC"))[1] == "unresolved-joint"
+    registry = {
+        "a": ["a", "agency", "", "", "", "PUBLIC", "Parks And Recreation Department"],
+        "b": ["b", "agency", "", "", "", "PUBLIC", "Parks Recreation Department"],
+    }
+    assert "prks recreation department" not in agency_variants(registry, {"parks": ["prks"]})
+
+
 def package(tmp_path, manifest, rows):
     path = tmp_path / (manifest["id"] + ".sqlite")
     with sqlite3.connect(path) as db:

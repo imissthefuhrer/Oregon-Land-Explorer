@@ -1,5 +1,12 @@
 {
   "source": "https://www.oregon.gov/odhs/tribal-affairs/Pages/tribes.aspx",
+  "agency_abbreviations": {
+    "department": ["dept"],
+    "oregon": ["or"],
+    "parks": ["prks"],
+    "recreation": ["rec"],
+    "transportation": ["trans"]
+  },
   "labels": [
     {
       "id": "tribe:confederated-tribes-of-the-grand-ronde-community-of-oregon",
