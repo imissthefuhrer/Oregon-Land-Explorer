@@ -60,3 +60,27 @@ def test_duplicate_missing_mismatched_and_invalid_source_rejected(tmp_path):
     with pytest.raises(ValueError,match='parcel IDs'): build_database(tmp_path/'missing.sqlite',data,{},m)
     bad=copy.deepcopy(data);bad['features'][0]['properties']['OWNERNAME']='Mismatched'
     with pytest.raises(ValueError,match='fingerprint'): build_database(tmp_path/'wrong.sqlite',bad,audit,m)
+
+
+def test_subpixel_parcel_remains_in_exact_database(tmp_path):
+    from shapely.geometry import box, mapping
+
+    data, audit, manifest = inputs()
+    small = copy.deepcopy(data['features'][0])
+    small['id'] = small['properties']['OBJECTID'] = 18
+    small['geometry'] = mapping(box(-122.893, 45.102, -122.892999999, 45.102000001))
+    data['features'].append(small)
+    audit['18'] = fingerprint(small)
+    manifest['parcel_count'] = 2
+    (tmp_path / 'source-record-hashes.json').write_text(json.dumps(audit))
+    build_database(tmp_path / 'parcels.sqlite', data, audit, manifest)
+    build_tiles(tmp_path / 'parcels.pmtiles', data, manifest)
+
+    with pytest.raises(AssertionError, match='Missing maxzoom parcel identities'):
+        validate_optimized(tmp_path, manifest)
+    manifest['allow_subpixel_only_parcels'] = True
+    result = validate_optimized(tmp_path, manifest)
+    assert result['maxzoom_fill_count'] == 1
+    assert result['sqlite_only_subpixel_parcel_keys'] == [f'{COUNTY}:18']
+    with sqlite3.connect(tmp_path / 'parcels.sqlite') as db:
+        assert db.execute('SELECT count(*) FROM parcels').fetchone()[0] == 2

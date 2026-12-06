@@ -82,7 +82,8 @@ def test_end_to_end_archive_audit_with_future_county(tmp_path):
     old, adjacent = polygon(-123.2, -123.1), polygon(-123.1, -123.0)
     archives = [package(tmp_path, {
         "id": "future-county", "kind": "parcels", "county": "41025",
-    }, [({"OWNERNAME": "Siuslaw National Forest"}, old), ({"OWNERNAME": "Private Timber LLC"}, adjacent)])]
+    }, [({"OWNERNAME": "Siuslaw National Forest", "OWNER_SECONDARY": "Separate Party LLC"}, old),
+        ({"OWNERNAME": "Private Timber LLC"}, adjacent)])]
     for layer in sorted(audit.LAYERS):
         archives.append(package(tmp_path, {"id": layer, "county": "41000", "kind": "public-land",
             "parcel_source": "fixture", "land_relation": "surface-ownership" if layer == "oregon-usfs" else "management"
@@ -94,5 +95,8 @@ def test_end_to_end_archive_audit_with_future_county(tmp_path):
     assert report["counts"]["spatial_pairs"] == 1
     assert report["counts"]["v094_conflict_pairs"] == 1
     assert report["counts"]["equivalent_false_conflicts_resolved"] == 1
+    assert report["by_source"]["future-county"]["CO_REPORTED_OWNER:corporate:PRIVATE"] == 1
+    assert report["counts"].get("remaining_title_contradictions", 0) == 0
     assert "Private Timber LLC" not in output.read_text()
     assert "Private Timber LLC" in review.read_text()
+    assert "Separate Party LLC" in review.read_text()
