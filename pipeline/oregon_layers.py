@@ -32,6 +32,26 @@ def inventory(url, filters):
     return oid, sorted(values)
 
 
+def native_polygon_rows(response, oid):
+    """Recover shapes the publisher's GeoJSON serializer cannot express."""
+    from pyogrio.raw import read
+    from shapely import from_wkb, make_valid
+
+    if response.get('geometryType') != 'esriGeometryPolygon' or response['spatialReference']['wkid'] != 4326:
+        raise ValueError('Expected native ArcGIS polygons in WGS84')
+    by_id = {row['attributes'][oid]: row for row in response['features']}
+    _, ids, shapes, _ = read(json.dumps(response).encode(), columns=[oid], return_fids=True)
+    if set(ids) != set(by_id):
+        raise ValueError('Native ArcGIS JSON IDs did not reconcile')
+    result = []
+    for source_id, encoded in zip(ids, shapes):
+        geom = from_wkb(encoded) if encoded is not None else None
+        unusable = geom is not None and (geom.is_empty or (not geom.is_valid and make_valid(geom).area == 0))
+        result.append({'type': 'Feature', 'id': int(source_id), 'properties': by_id[source_id]['attributes'],
+                       'geometry': None if geom is None or unusable else mapping(geom), 'unusable_geometry': unusable})
+    return {'features': result, 'exceededTransferLimit': response.get('exceededTransferLimit', False)}
+
+
 def extract(config, boundary=None):
     if config.get('bulk_driver') == 'polk-roll':
         from .polk_bulk import extract as extract_bulk
@@ -72,6 +92,7 @@ def extract(config, boundary=None):
     outsiders = []
     excluded = 0
     missing_geometry = []
+    collapsed_geometry = []
     location = prep(boundary.buffer(0.001)) if boundary is not None else None
     amounts = Counter()
     identifiers = defaultdict(set)
@@ -90,14 +111,19 @@ def extract(config, boundary=None):
             if not any(message in str(error) for message in ('Unable to perform query operation',
                                                               'Failed to execute query')):
                 raise
-            # Retry through the publisher's equivalent MapServer if its FeatureServer rejects the query.
-            if alternate_query:
+            # ArcGIS GeoJSON fails on some formally present, degenerate source rings.
+            if config.get('native_geometry_fallback'):
                 try:
-                    response = request(alternate_query, **params)
+                    response = native_polygon_rows(request(query, **{**params, 'f': 'json'}), oid)
                 except RuntimeError:
                     response = None
             else:
                 response = None
+            if response is None and alternate_query:
+                try:
+                    response = request(alternate_query, **params)
+                except RuntimeError:
+                    response = None
             if response is None:
                 if len(batch) == 1:
                     raise ValueError(f'County ArcGIS could not return source geometry for ID {batch[0]}') from error
@@ -126,6 +152,8 @@ def extract(config, boundary=None):
                         if not for_state and not config.get('allow_nonspatial'):
                             raise ValueError(f'{source}: missing geometry for county parcel {source_id}')
                         missing_geometry.append(source_id)
+                        if row.get('unusable_geometry'):
+                            collapsed_geometry.append(source_id)
                         continue
                     props = {'OBJECTID': source_id}
                     for output, name in fields.items():
@@ -179,6 +207,8 @@ def extract(config, boundary=None):
         'record_count': len(features), 'out_of_state_candidates_excluded': excluded,
         'owner_count': sum(bool(f['properties'].get('OWNERNAME')) for f in features),
         'nonspatial_source_rows': len(missing_geometry),
+        'collapsed_source_polygon_rows': len(collapsed_geometry),
+        'collapsed_source_polygon_id_sha256': digest(sorted(collapsed_geometry)),
         'nonspatial_source_ids_sha256': digest(sorted(missing_geometry)),
         'inventory_reconciled': len(ids) == len(features) + excluded + len(missing_geometry),
         'repaired_polygons': sum(isinstance(record, dict) for record in audit.values()),
