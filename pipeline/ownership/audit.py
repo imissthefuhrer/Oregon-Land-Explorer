@@ -47,6 +47,7 @@ class Record:
     agency: Claim = Claim(role="UNKNOWN")
     site: str = ""
     old_kind: str = "unknown"
+    additional_owner_names: tuple[str, ...] = ()
 
 
 def value(fields, field):
@@ -197,8 +198,14 @@ def parcel_record(key, source, props, geometry, overlays, counts):
             else:
                 counts["overlay_" + status] += 1
     classification = value(props, "ownership_class")
+    parties = props.get("OWNER_PARTIES")
+    if not isinstance(parties, list):
+        parties = []
+    names = [value(props, "OWNER_SECONDARY"), value(props, "OWNER_ADDITIONAL"), *parties]
+    additional_names = tuple(dict.fromkeys(name for name in names if name and name != owner))
     return Record(key, source, from_geojson(geometry), Claim(owner, classification=classification),
-                  Claim(historic, "HISTORICAL"), old_kind=baseline.kind(owner, classification))
+                  Claim(historic, "HISTORICAL"), old_kind=baseline.kind(owner, classification),
+                  additional_owner_names=additional_names)
 
 
 def land_record(key, manifest, fields, geometry):
@@ -252,15 +259,21 @@ class Report:
         counts = self.by_source.setdefault(record.dataset, Counter())
         counts["rows"] += 1
         self.counts["spatial_records"] += 1
-        for claim in [record.title, record.history, record.agency, Claim(record.site, "ADMINISTRATIVE")]:
+        claims = [
+            ("", record.title), ("", record.history), ("", record.agency),
+            ("", Claim(record.site, "ADMINISTRATIVE")),
+            *(("CO_REPORTED_OWNER", Claim(name, "UNKNOWN")) for name in record.additional_owner_names),
+        ]
+        for role_label, claim in claims:
             if not claim.name and claim.role != "TITLE":
                 continue
             identity, category, kind = self.bridge.identify(claim)
-            counts[f"{claim.role}:{category}:{kind}"] += 1
+            role = role_label or claim.role
+            counts[f"{role}:{category}:{kind}"] += 1
             self.counts[f"inventory_{category}"] += 1
             if category == "missing":
                 continue
-            self.names[(claim.role, claim.name, category, kind, identity)] += 1
+            self.names[(role, claim.name, category, kind, identity)] += 1
             if identity:
                 self.identities.add(identity)
             if claim.role == "TITLE" and kind.lower() != record.old_kind:

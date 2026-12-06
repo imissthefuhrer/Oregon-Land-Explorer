@@ -54,6 +54,8 @@ def build(fips, output, archives):
 
 
 def main():
+    from .ownership.audit import RULES, audit
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('fips')
     parser.add_argument('output', type=Path)
@@ -62,10 +64,11 @@ def main():
                         help="Existing statewide layer packages for audit, kept outside the county ZIP")
     parser.add_argument("--ownership-review", type=Path, help="Private output with original names and review cases")
     parser.add_argument("--ownership-report", type=Path, help="Override the aggregate ownership audit report path")
+    parser.add_argument("--ownership-rules", type=Path, default=RULES,
+                        help="Use a compatible reviewed ownership rules file")
     args = parser.parse_args()
-    from .ownership.audit import audit
     report = args.ownership_report or args.output.with_suffix(".ownership-audit.json")
-    audit([*args.archives, *args.public_land], report, review=args.ownership_review,
+    audit([*args.archives, *args.public_land], report, rules=args.ownership_rules, review=args.ownership_review,
           required_counties=[args.fips], compare_statewide_pairs=False)
     build(args.fips, args.output, args.archives)
 
