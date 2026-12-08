@@ -1,0 +1,78 @@
+name: Signed ownership enrichment Android runtime
+on:
+  push:
+    branches: [feat/ownership-recovery-v0.10.1]
+    paths: ['.github/workflows/ownership-recovery-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: 'platform-tools platforms;android-35 build-tools;35.0.0', log-accepted-android-sdk-licenses: false}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.11.1', cache-read-only: true}
+      - name: Stage the exact signed v0.9.5 assets
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          mkdir -p output/{baseline,delivery,verify}
+          gh run download 47462188157 --repo "$GITHUB_REPOSITORY" --name Oregon-Land-Explorer-v0.9.5 --dir output/baseline
+          (cd output/baseline && sha256sum -c SHA256SUMS.txt)
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          root = Path("android/app/src/main")
+          with ZipFile("output/baseline/Oregon-Land-Explorer-v0.9.5.apk") as apk:
+              for name in apk.namelist():
+                  if name.startswith("assets/") and not name.endswith("/") and not (root / name).exists():
+                      path = root / name
+                      path.parent.mkdir(parents=True, exist_ok=True)
+                      path.write_bytes(apk.read(name))
+          PY
+      - name: Rebuild the app once with the existing signing identity
+        env:
+          OLE_SIGNING_KEY: '${{ secrets.OLE_SIGNING_KEY }}'
+          OLE_STORE_PASSWORD: '${{ secrets.OLE_STORE_PASSWORD }}'
+          OLE_CI_MAVEN_MIRROR: 'true'
+        run: |
+          test -n "$OLE_SIGNING_KEY"
+          export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
+          printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
+          gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          python scripts/check-apk.py "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for file in output/baseline/Oregon-Land-Explorer-v0.9.5.apk "$apk"; do
+            "$tools/apksigner" verify --print-certs "$file" > "$RUNNER_TEMP/cert.txt"
+            grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt"
+          done > output/verify/signing-certificates.txt
+          test "$(sort -u output/verify/signing-certificates.txt | wc -l)" -eq 1
+          python - "$apk" <<'PY'
+          from sys import argv
+          from zipfile import ZipFile
+          with ZipFile("output/baseline/Oregon-Land-Explorer-v0.9.5.apk") as old, ZipFile(argv[1]) as new:
+              files = [n for n in old.namelist() if n.startswith("assets/") and not n.endswith("/")]
+              assert set(files) == {n for n in new.namelist() if n.startswith("assets/") and not n.endswith("/")}
+              for name in files:
+                  assert old.read(name) == new.read(name), name
+          PY
+          cp "$apk" output/delivery/Oregon-Land-Explorer-v0.10.1.apk
+      - name: Stage signed runtime and instrumentation
+        run: |
+          cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk output/delivery/
+          cp output/verify/signing-certificates.txt output/delivery/
+          cd output/delivery
+          sha256sum *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-v0101-runtime
+          path: output/delivery/
+          if-no-files-found: error
+          retention-days: 90
