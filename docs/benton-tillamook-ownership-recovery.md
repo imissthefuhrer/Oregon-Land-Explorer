@@ -1,0 +1,12 @@
+# Benton and Tillamook ownership recovery
+
+| County | Installed parcels | Parcels with any reported name before | Parcels with any reported name after | Multiple reported parties before → after | Missing names after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Benton | 37,699 | 24,896 | 35,333 | 15,259 → 21,948 | 2,366 |
+| Tillamook | 31,358 | 29,430 | 29,720 | 0 → 0 | 1,638 |
+
+Benton’s live GIS view supplied 107,915 rows. The extract reconciled to the published object IDs and count. Of those rows, 107,859 matched an installed polygon and 56 failed the spatial check. The match accounted for 19,505 repeat party rows. The GIS view writes a generic interest code where the boundary layer encodes a special-interest suffix. Normalizing that explicit difference and requiring overlapping parcel polygons recovered names for 3,885 parcels beyond the exact-identifier match. The old importer put cases with several parties in Technical Details and lost over ten thousand polygon-level name matches. The updated property sheet shows party names and care-of mailing contacts under their own labels. The source supplies neither ownership-party roles nor an effective date. The previous single-party records are included in the reported-parties total. [County GIS owner-party layer](https://gis.co.benton.or.us/arcgis/rest/services/Public/TaxlotOwners/FeatureServer/0) · [Assessment property search](https://assessment.bentoncountyor.gov/property-account-search/)
+
+Tillamook’s 2026–27 county real-property roll shows an October 2, 2026 run date. The parser reconciled 30,850 account, map and owner headers and produced 30,525 active named keys. A one-to-one join used the county map number and account, with the roll’s map separators removed. Of these keys, 29,720 matched, 789 had no exact installed key and 16 had more than one installed candidate. The package promotes all 29,430 formerly historical-only parcels to a dated roll owner and fills 290 additional parcels. The old names remain available as historical evidence. [County tax-year downloads](https://www.tillamookcounty.gov/987/2026-27-Tax-Year)
+
+Each enrichment is an independent .olepack with attribute-only SQLite records linked to an exact installed parcel key, tax-lot number and polygon digest. The release requires the signed v0.10.1 update. Its private workflow checks the existing signing identity and bundled asset bytes, then tests the real packages offline before publishing. [Signed release workflow](https://github.com/imissthefuhrer/Oregon-Land-Explorer-Private-Data/actions/runs/47994113811)
