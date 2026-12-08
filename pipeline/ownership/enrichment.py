@@ -98,4 +98,5 @@ def build(base, output, county, name, attributes, report, metadata, revision=1):
                   "owners", county=county, owner_schema="oregon-owners-v3",
                   identity_strategy="installed-parcel-key-taxlot-geometry-v1", source_namespace=root.name,
                   parcel_count=before["parcels"], owner_count=len(applied), source_label=metadata["label"],
+                  attribution=f'{metadata["label"]}. Source: {metadata["url"]}.',
                   source_updated_at=metadata.get("source_updated_at"))
