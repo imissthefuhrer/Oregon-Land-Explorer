@@ -7,10 +7,12 @@ import java.io.File
 /** Attribute-only, indexed private ownership. Never caches a county of names or geometries. */
 object OwnerDatabase {
     private val statuses=setOf("matched","missing","null","conflict","stale","parcel_changed")
+    private fun enrichment(m: JSONObject) = m.optString("owner_schema") == "oregon-owners-v3"
     fun observed(m: JSONObject)=m.optString("owner_schema")=="oregon-owners-v2"
     fun orderingDate(m: JSONObject): java.time.Instant=java.time.Instant.parse(if(observed(m)) m.getString("retrieved_utc") else m.getString("source_data_as_of"))
-    fun dateDescription(m: JSONObject)=if(observed(m)) "Downloaded ${m.getString("retrieved_utc")} · ownership snapshot date unknown" else "Package-declared date ${m.getString("source_data_as_of")} · freshness not independently verified"
+    fun dateDescription(m: JSONObject)=if(enrichment(m)) m.getString("source_label") else if(observed(m)) "Downloaded ${m.getString("retrieved_utc")} · ownership snapshot date unknown" else "Package-declared date ${m.getString("source_data_as_of")} · freshness not independently verified"
     fun validate(file: File,m: JSONObject,deep: Boolean) {
+        if (enrichment(m)) return OwnershipEnrichment.validate(file, m, deep)
         val observed=observed(m)
         require(m.getString("owner_schema") in listOf("oregon-owners-v1","oregon-owners-v2") && m.getString("county")=="41047") { "This ownership format needs a newer app. Install the APK supplied with the county ZIP." }
         require(m.getString("base_namespace")=="marion-open" && m.getString("identity_strategy")=="county-taxlot-taxacct-v1")
@@ -67,12 +69,15 @@ object OwnerDatabase {
     /** Latest explicit null/conflict masks older owners. Never fall through to stale data. */
     fun enrich(feature: Feature,packages: List<MapPackage>) {
         val key=feature.getProperty("parcel_key")?.asString ?: return
-        if(!key.startsWith("41047:marion-open:")) return // preserve original source ownership
+        if (!key.startsWith("41047:marion-open:")) {
+            OwnershipEnrichment.apply(feature, key, packages.filter { enrichment(it.manifest) })
+            return
+        }
         // Never retain a previous lookup's name if identity or installed packages changed.
         for(name in listOf("OWNERNAME","REPORTED_OWNERNAME","owner_source","owner_data_as_of","owner_retrieved_utc","owner_data_status","owner_match_status")) feature.removeProperty(name)
         val lot=feature.getProperty("TAXLOT")?.takeUnless { it.isJsonNull }?.asString?.trim() ?: return
         val account=feature.getProperty("TAXACCT")?.takeUnless { it.isJsonNull }?.asString?.trim() ?: return
-        for(pack in packages.sortedWith(compareByDescending<MapPackage> { orderingDate(it.manifest) }.thenByDescending { it.manifest.getInt("revision") }.thenBy { it.id })) {
+        for(pack in packages.filterNot { enrichment(it.manifest) }.sortedWith(compareByDescending<MapPackage> { orderingDate(it.manifest) }.thenByDescending { it.manifest.getInt("revision") }.thenBy { it.id })) {
             val observed=observed(pack.manifest)
             val found=ParcelDatabase.open(File(pack.directory,"owners.sqlite")).use { db ->
                 db.rawQuery("SELECT geometry_sha256,status,owner,reported_owner,owner_as_of,note,"+(if(observed) "source_lastupdate" else "NULL")+" FROM owners WHERE county=? COLLATE BINARY AND taxlot=? COLLATE BINARY AND taxacct=? COLLATE BINARY",arrayOf("41047",lot,account)).use cursor@ { c ->

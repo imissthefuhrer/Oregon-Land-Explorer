@@ -21,6 +21,12 @@ internal fun publicLandColor(relation: String) = when (relation) {
 internal fun Feature.field(key: String): String? =
     getProperty(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
 
+private fun Feature.reportedNames(key: String): List<String> =
+    getProperty(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull {
+        it.takeIf { value -> value.isJsonPrimitive && value.asJsonPrimitive.isString }
+            ?.asString?.let(Resolver::usable)
+    }.orEmpty()
+
 internal typealias Ownership = Resolver.Kind
 
 internal data class ReportedOwner(val name: String, val kind: Ownership)
@@ -86,9 +92,17 @@ internal class PropertyDetails(
     parcelInterior: Boolean = true
 ) {
     private val resolver = OwnershipRules.resolver
-    private val assessor = resolver.claim(parcel?.field("OWNERNAME"), Role.TITLE, parcel?.field("ownership_class"))
+    private val legacyBentonParty = parcel?.field("parcel_key")?.startsWith("41003:") == true &&
+        parcel?.field("owner_source")?.contains("/TaxlotOwners/") == true
+    private val assessor = resolver.claim(parcel?.field("OWNERNAME").takeUnless { legacyBentonParty },
+        Role.TITLE, parcel?.field("ownership_class"))
     val assessorOwner: String? = assessor.name
+    val assessorOwners = (listOfNotNull(assessorOwner, parcel?.field("OWNER_SECONDARY"), parcel?.field("OWNER_ADDITIONAL")))
+        .mapNotNull(Resolver::usable).distinctBy { it.lowercase(Locale.ROOT) }
     val historicalOwner: String? = Resolver.usable(parcel?.field("REPORTED_OWNERNAME"))
+    val reportedParties = (parcel?.reportedNames("OWNER_PARTIES").orEmpty() +
+        listOfNotNull(parcel?.field("OWNERNAME").takeIf { legacyBentonParty })).distinct()
+    val mailingContacts = parcel?.reportedNames("OWNER_CONTACTS").orEmpty()
     val parcelOwnership: Ownership = if (assessor.mineralInterest) Ownership.UNKNOWN else assessor.kind
     private val pointRecords = if (selectedLand == null) land else listOf(selectedLand) + land.filter { it !== selectedLand }
     private val titleRecords = pointRecords.filter { it.title.name != null || it.title.kind != Ownership.UNKNOWN }
@@ -142,7 +156,10 @@ internal class PropertyDetails(
         pointOwnership == Ownership.PUBLIC -> "Publicly owned land reported"
         pointOwnership == Ownership.PRIVATE -> "Privately owned land reported"
         Ownership.TRIBAL in listOf(parcelOwnership, pointOwnership) -> "Tribal ownership reported"
-        assessorOwner != null || pointOwners.isNotEmpty() -> "Owner reported"
+        assessorOwners.size > 1 -> "Multiple owners reported"
+        assessorOwners.isNotEmpty() || pointOwners.isNotEmpty() -> "Owner reported"
+        reportedParties.size > 1 -> "Multiple ownership parties reported"
+        reportedParties.isNotEmpty() -> "Ownership party reported"
         historicalOwner != null -> "Last reported owner"
         recreation.isNotEmpty() -> "Public recreation area"
         management.isNotEmpty() -> "Government-managed land reported"

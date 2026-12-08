@@ -14,11 +14,13 @@ import shutil
 import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
+
 from zipfile import ZipFile
 
 from shapely import STRtree, from_geojson
 
 from . import baseline
+from .enrichment import geometry_hash, validate_attributes
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "android/app/src/main"
@@ -48,6 +50,7 @@ class Record:
     site: str = ""
     old_kind: str = "unknown"
     additional_owner_names: tuple[str, ...] = ()
+    untyped_party_names: tuple[str, ...] = ()
 
 
 def value(fields, field):
@@ -155,6 +158,14 @@ def overlay_records(packages):
         if manifest.get("kind") != "owners":
             continue
         with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+            if manifest["owner_schema"] == "oregon-owners-v3":
+                for key, lot, digest, raw in db.execute("SELECT parcel_key,taxlot,geometry_sha256,attributes FROM enrichment"):
+                    if key in rows:
+                        raise ValueError("Audit expects one active enrichment per parcel")
+                    attributes = json.loads(raw)
+                    validate_attributes(attributes)
+                    rows[key] = lot, digest, attributes
+                continue
             observed = manifest["owner_schema"] == "oregon-owners-v2"
             date = "source_lastupdate" if observed else "owner_as_of"
             sql = f"SELECT county,taxlot,taxacct,geometry_sha256,status,owner,reported_owner,{date} FROM owners"
@@ -178,6 +189,15 @@ def instant(value):
 
 
 def parcel_record(key, source, props, geometry, overlays, counts):
+    enriched = overlays.get(key)
+    if enriched:
+        lot, digest, attributes = enriched
+        if lot == value(props, "TAXLOT") and digest == geometry_hash(geometry):
+            overlays.pop(key)
+            props = {**props, **attributes}
+            counts["enrichment_matched"] += 1
+        else:
+            counts["enrichment_binding_mismatch"] += 1
     owner = value(props, "OWNERNAME")
     historic = value(props, "REPORTED_OWNERNAME")
     if key.startswith("41047:marion-open:"):
@@ -201,11 +221,11 @@ def parcel_record(key, source, props, geometry, overlays, counts):
     parties = props.get("OWNER_PARTIES")
     if not isinstance(parties, list):
         parties = []
-    names = [value(props, "OWNER_SECONDARY"), value(props, "OWNER_ADDITIONAL"), *parties]
+    names = [value(props, "OWNER_SECONDARY"), value(props, "OWNER_ADDITIONAL")]
     additional_names = tuple(dict.fromkeys(name for name in names if name and name != owner))
     return Record(key, source, from_geojson(geometry), Claim(owner, classification=classification),
                   Claim(historic, "HISTORICAL"), old_kind=baseline.kind(owner, classification),
-                  additional_owner_names=additional_names)
+                  additional_owner_names=additional_names, untyped_party_names=tuple(parties))
 
 
 def land_record(key, manifest, fields, geometry):
@@ -263,6 +283,7 @@ class Report:
             ("", record.title), ("", record.history), ("", record.agency),
             ("", Claim(record.site, "ADMINISTRATIVE")),
             *(("CO_REPORTED_OWNER", Claim(name, "UNKNOWN")) for name in record.additional_owner_names),
+            *(("REPORTED_PARTY", Claim(name, "UNKNOWN")) for name in record.untyped_party_names),
         ]
         for role_label, claim in claims:
             if not claim.name and claim.role != "TITLE":

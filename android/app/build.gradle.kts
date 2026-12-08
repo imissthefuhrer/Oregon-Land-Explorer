@@ -6,8 +6,8 @@ android {
         applicationId = "org.oregonlandexplorer.expanded"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.9.5"
+        versionCode = 17
+        versionName = "0.10.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

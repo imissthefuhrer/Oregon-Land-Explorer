@@ -113,8 +113,18 @@ internal class PropertySheet(
         behavior.addBottomSheetCallback(expandState)
         scrolling.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
 
-        details.assessorOwner?.let { row("Assessor owner", it) }
-        details.historicalOwner?.let { row("Last reported owner", "$it (historical record)") }
+        if (details.assessorOwners.isNotEmpty()) {
+            row(if (details.assessorOwners.size == 1) "Assessor owner" else "Assessor owners",
+                details.assessorOwners.joinToString("\n"))
+        }
+        if (details.reportedParties.isNotEmpty()) {
+            row("Reported ownership parties", details.reportedParties.joinToString("\n"))
+            note("The source does not specify party roles.")
+        }
+        if (details.mailingContacts.isNotEmpty()) {
+            row("Care-of mailing contacts", details.mailingContacts.joinToString("\n"))
+        }
+        details.historicalOwner?.let { row("Historical owner", it) }
         if (details.pointOwners.isNotEmpty()) {
             row("Reported landowner", details.pointOwners.joinToString("\n") {
                 if (it.name.equals("private", ignoreCase = true)) "Private owner (name unavailable)" else it.name
