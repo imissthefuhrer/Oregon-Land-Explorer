@@ -14,7 +14,7 @@ def cases(db_path, owners_path, county):
     wanted = {"benton": {"new-parties", "multiple-parties", "care-of", "missing"},
               "tillamook": {"new-owner", "replaced-owner", "missing"}}[county]
     with sqlite3.connect(db_path) as db:
-        db.execute("ATTACH DATABASE ? AS overlay", (owners_path,))
+        db.execute("ATTACH DATABASE ? AS overlay", (str(owners_path),))
         for key, properties, geometry, raw in db.execute("""
             SELECT parcel_key,properties,geometry,attributes FROM parcels
             LEFT JOIN overlay.enrichment USING(parcel_key)
