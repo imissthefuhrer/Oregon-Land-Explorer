@@ -45,6 +45,15 @@ def equivalent_boundary(left, right):
 
 
 
+def benton_generic_interest(identity):
+    """The party view writes 0000 where the parcel layer marks an S interest."""
+    lot, ortaxlot = identity
+    match = re.fullmatch(r"(02[0-9.A-Z-]+--)S[0-9]{3}([0-9]{5})", ortaxlot)
+    if match and lot.endswith(match[2]):
+        return lot, match[1] + "0000" + match[2]
+    return None
+
+
 def download_benton(base, destination, geometry_directory):
     """Take a complete attribute extract and fetch geometry only for shared lot keys."""
     query = BENTON_SOURCE + "/query"
@@ -55,6 +64,7 @@ def download_benton(base, destination, geometry_directory):
     geometry_directory.mkdir(parents=True, exist_ok=True)
     lots = {(identifier(props.get("TAXLOT")), identifier(props.get("ORTAXLOT")))
             for _, props, _ in parcel_rows(base)}
+    lots.update(filter(None, map(benton_generic_interest, list(lots))))
 
     def page(batch, geometry=False):
         features = request(query, where="1=1", objectIds=",".join(map(str, batch)),
@@ -84,8 +94,8 @@ def download_benton(base, destination, geometry_directory):
 
         list(workers.map(save, (spatial_ids[i:i+100] for i in range(0, len(spatial_ids), 100))))
 
-def benton_boundaries(directory):
-    for path in sorted(directory.glob("*.json")):
+def benton_boundaries(directories):
+    for path in sorted(path for directory in directories for path in directory.glob("*.json")):
         response = {
             "geometryType": "esriGeometryPolygon", "spatialReference": {"wkid": 4326},
             "objectIdFieldName": "OBJECTID", "fields": [{"name": "OBJECTID", "type": "esriFieldTypeOID"}],
@@ -96,39 +106,50 @@ def benton_boundaries(directory):
             yield item["id"], make_valid(shape(geometry)) if geometry else None
 
 
-def recover_benton(base, source, geometry_directory):
+def recover_benton(base, source, geometry_directories):
     inventory = json.loads(source.read_text())
     rows = inventory["rows"]
     if inventory["url"].rstrip("/") != BENTON_SOURCE or len(rows) != len({r["OBJECTID"] for r in rows}):
         raise ValueError("Benton source inventory is invalid")
     installed = defaultdict(list)
+    interests = defaultdict(list)
     original = {}
     for key, props, geometry in parcel_rows(base):
         identity = identifier(props.get("TAXLOT")), identifier(props.get("ORTAXLOT"))
         if all(identity):
-            installed[identity].append((key, make_valid(shape(json.loads(geometry)))))
+            record = key, make_valid(shape(json.loads(geometry)))
+            installed[identity].append(record)
+            generic = benton_generic_interest(identity)
+            if generic:
+                interests[generic].append(record)
             original[key] = props
     counts = Counter(source_rows=len(rows))
     staged = {}
     for row in rows:
         identity = identifier(row["MapTaxlot"]), identifier(row["ORTaxlot"])
-        candidates = installed.get(identity, [])
+        exact = installed.get(identity)
+        candidates = exact or interests.get(identity)
         if not candidates:
             counts["source_rows_without_installed_taxlot_pair"] += 1
             continue
-        staged[row["OBJECTID"]] = row, candidates
+        staged[row["OBJECTID"]] = row, candidates, bool(exact)
     matches = defaultdict(list)
+    normalized_matches = set()
     seen = set()
-    for source_id, geometry in benton_boundaries(geometry_directory):
+    for source_id, geometry in benton_boundaries(geometry_directories):
         if source_id in seen or source_id not in staged:
             raise ValueError(f"Unexpected Benton geometry record ID {source_id}")
         seen.add(source_id)
-        row, candidates = staged[source_id]
+        row, candidates, exact = staged[source_id]
         spatial = [key for key, polygon in candidates if geometry is not None and equivalent_boundary(polygon, geometry)]
         if len(spatial) != 1:
             counts["source_rows_ambiguous_geometry" if spatial else "source_rows_geometry_mismatch"] += 1
             continue
-        matches[spatial[0]].append(row)
+        key = spatial[0]
+        matches[key].append(row)
+        if not exact:
+            counts["source_rows_matched_after_suffix_normalization"] += 1
+            normalized_matches.add(key)
     if seen != set(staged):
         raise ValueError("Benton party geometry extract does not cover the matching source IDs")
 
@@ -150,14 +171,19 @@ def recover_benton(base, source, geometry_directory):
             counts["parcels_with_legacy_parties_to_reconcile"] += 1
             continue
         counts["newly_named_parcels"] += not old_names
+        counts["parcels_matched_after_suffix_normalization"] += key in normalized_matches
         counts["parcels_with_additional_party_names"] += bool(set(parties) - set(old_names))
         accounts = sorted({account for account, _, _ in unique if account})
         counts["parcels_with_multiple_accounts"] += len(accounts) > 1
+        match_basis = (
+            "Matched county tax lot, normalized special-interest suffix and polygon."
+            if key in normalized_matches else "Matched both tax-lot identifiers and polygon."
+        )
         updates[key] = {
             "OWNERNAME": None, "OWNER_PARTIES": parties, "OWNER_CONTACTS": contacts,
             "owner_source": BENTON_SOURCE, "owner_match_status": "matched",
             "owner_data_status": "County GIS reports party names without ownership roles or a snapshot date. "
-                                 "Matched both tax-lot identifiers and polygon. Accounts " + ", ".join(accounts) + ".",
+                                 + match_basis + " Accounts " + ", ".join(accounts) + ".",
         }
     return updates, dict(counts), {"label": "Benton County GIS owner parties", "url": BENTON_SOURCE,
                                     "source_rows": len(rows), "attributes_sha256": sha(source),
@@ -240,14 +266,16 @@ def main():
     parser.add_argument("base", type=Path, help="SQLite payload from the installed parcel package")
     parser.add_argument("source", type=Path, help="County source extract or roll")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--party-geometry", type=Path)
+    parser.add_argument("--party-geometry", type=Path, action="append", help="Benton geometry pages directory")
     parser.add_argument("--download-benton", action="store_true")
     args = parser.parse_args()
     if args.county == "Benton":
         if args.party_geometry is None:
             parser.error("Benton requires --party-geometry")
         if args.download_benton:
-            download_benton(args.base, args.source, args.party_geometry)
+            if len(args.party_geometry) != 1:
+                parser.error("Benton download requires one geometry destination")
+            download_benton(args.base, args.source, args.party_geometry[0])
         recovered = recover_benton(args.base, args.source, args.party_geometry)
         county = "41003"
     else:
