@@ -1,0 +1,36 @@
+name: Clackamas ownership instrumentation runtime
+on:
+  push:
+    branches: [feat/ownership-recovery-v0.10.1]
+    paths: ['.github/workflows/clackamas-ownership-test-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  instrumentation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: 'platform-tools platforms;android-35 build-tools;35.0.0', log-accepted-android-sdk-licenses: false}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.11.1', cache-read-only: true}
+      - name: Build the signed test runtime for the existing v0.10.1 APK
+        env:
+          OLE_SIGNING_KEY: '${{ secrets.OLE_SIGNING_KEY }}'
+          OLE_STORE_PASSWORD: '${{ secrets.OLE_STORE_PASSWORD }}'
+          OLE_CI_MAVEN_MIRROR: 'true'
+        run: |
+          test -n "$OLE_SIGNING_KEY"
+          export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
+          printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
+          gradle -p android --no-daemon :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clackamas-ownership-test-runtime
+          path: android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 90
