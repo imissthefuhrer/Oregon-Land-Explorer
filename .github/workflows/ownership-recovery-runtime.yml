@@ -1,4 +1,4 @@
-name: Signed ownership enrichment Android runtime
+name: Signed Oregon launcher update
 on:
   push:
     branches: [feat/ownership-recovery-v0.10.1]
@@ -45,7 +45,7 @@ jobs:
           test -n "$OLE_SIGNING_KEY"
           export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
           printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
-          gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          gradle -p android --no-daemon :app:assembleDebug
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           python scripts/check-apk.py "$apk"
           tools="$ANDROID_HOME/build-tools/35.0.0"
@@ -54,6 +54,10 @@ jobs:
             grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/cert.txt"
           done > output/verify/signing-certificates.txt
           test "$(sort -u output/verify/signing-certificates.txt | wc -l)" -eq 1
+          grep -Fq ec846b5ee51ab8c5bc79f1b7f5c3b1ad19eefc39f7687db051899aa14881bb3e output/verify/signing-certificates.txt
+          "$tools/aapt2" dump badging "$apk" > output/verify/apk-badging.txt
+          grep -Fq "versionCode='18' versionName='0.10.2'" output/verify/apk-badging.txt
+          grep -Eq "^application-icon-[0-9]+:.*ic_launcher" output/verify/apk-badging.txt
           python - "$apk" <<'PY'
           from sys import argv
           from zipfile import ZipFile
@@ -63,16 +67,15 @@ jobs:
               for name in files:
                   assert old.read(name) == new.read(name), name
           PY
-          cp "$apk" output/delivery/Oregon-Land-Explorer-v0.10.1.apk
-      - name: Stage signed runtime and instrumentation
+          cp "$apk" output/delivery/Oregon-Land-Explorer-v0.10.2.apk
+      - name: Stage signed APK and verification
         run: |
-          cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk output/delivery/
           cp output/verify/signing-certificates.txt output/delivery/
           cd output/delivery
           sha256sum *.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: signed-v0101-runtime
+          name: signed-oregon-launcher-v0102
           path: output/delivery/
           if-no-files-found: error
           retention-days: 90
