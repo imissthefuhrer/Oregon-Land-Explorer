@@ -180,8 +180,8 @@ class RegionImportTest {
             PackageStore(context).importPackage(instrumentation.context.assets.open("test-packs/gervais-original-aerial.olepack"))
             scenario.recreate();waitReady(scenario)
             scenario.onActivity { a -> val p=a.region!!.packages.first { it.id=="gervais-original-parcels" }.manifest.getJSONObject("selection_test");a.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(p.getDouble("latitude"),p.getDouble("longitude")),18.0)) }
-            onView(withText("Region")).perform(click())
-            onView(withText("Show installed optional aerial")).perform(click())
+            onView(withText("Layers")).perform(click())
+            onView(withText("Aerial")).perform(click())
             Thread.sleep(5000);waitReady(scenario)
             device.executeShellCommand("screencap -p /sdcard/Download/ole-evidence/optional-aerial.png")
             scenario.onActivity { a ->

@@ -277,10 +277,12 @@ class OregonExpansionTest {
             layers(Property.VISIBLE, Property.NONE)
             menu("Show public-land shading")
             layers(Property.VISIBLE, Property.VISIBLE)
-            menu("Show installed optional aerial")
-            ready(scenario) { it.map!!.style!!.getLayer("aerial-gervais-original-aerial") != null }
-            menu("Use outdoor basemap")
-            ready(scenario) { it.map!!.style!!.getLayer("aerial-gervais-original-aerial") == null }
+            onView(withText("Layers")).perform(click())
+            onView(withText("Aerial")).perform(click())
+            ready(scenario) { it.map!!.style!!.getLayer("aerial-gervais-original-aerial")?.visibility?.value == Property.VISIBLE }
+            onView(withText("Layers")).perform(click())
+            onView(withText("Outdoor")).perform(click())
+            ready(scenario) { it.map!!.style!!.getLayer("aerial-gervais-original-aerial")?.visibility?.value == Property.NONE }
             val points = (0 until targets.length()).map { targets.getJSONObject(it).let { p ->
                 LatLng(p.getDouble("latitude"), p.getDouble("longitude"))
             } } + (0 until cases.length()).map { cases.getJSONObject(it).let { p ->

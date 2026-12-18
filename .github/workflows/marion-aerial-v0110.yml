@@ -1,0 +1,141 @@
+name: Marion aerial v0.11.0
+on:
+  push:
+    branches: [feat/marion-aerial-v0.11.0]
+    paths: ['.github/workflows/marion-aerial-v0110.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: 'platform-tools platforms;android-35 build-tools;35.0.0', log-accepted-android-sdk-licenses: false}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.11.1'}
+      - name: Stage signed v0.10.2 and its offline assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output/{baseline,delivery}
+          gh run download 48695279683 --repo "$GITHUB_REPOSITORY" --name signed-oregon-launcher-v0102 --dir output/baseline
+          (cd output/baseline && sha256sum -c SHA256SUMS.txt)
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          root = Path("android/app/src/main")
+          with ZipFile("output/baseline/Oregon-Land-Explorer-v0.10.2.apk") as apk:
+              for name in apk.namelist():
+                  if name.startswith("assets/") and not name.endswith("/"):
+                      path = root / name
+                      path.parent.mkdir(parents=True, exist_ok=True)
+                      if not path.exists():
+                          path.write_bytes(apk.read(name))
+                      assert path.read_bytes() == apk.read(name), name
+          PY
+      - name: Build a small OSIP fixture through the production path
+        run: |
+          python -m pip install Pillow shapely pyproj pmtiles
+          python -m pipeline.marion_aerial android/app/src/main/assets/county-boundary.json output/fixture --cache output/fixture-cache --maxzoom 11
+          mkdir -p android/app/src/androidTest/assets
+          cp output/fixture/marion-aerial.olepack android/app/src/androidTest/assets/aerial-acceptance.olepack
+      - name: Build and verify APKs with the installed app's signing identity
+        env:
+          OLE_SIGNING_KEY: ${{ secrets.OLE_SIGNING_KEY }}
+          OLE_STORE_PASSWORD: ${{ secrets.OLE_STORE_PASSWORD }}
+          OLE_CI_MAVEN_MIRROR: 'true'
+        run: |
+          test -n "$OLE_SIGNING_KEY"
+          export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
+          printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
+          gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          baseline=output/baseline/Oregon-Land-Explorer-v0.10.2.apk
+          python scripts/check-apk.py "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for file in "$baseline" "$apk"; do
+            "$tools/apksigner" verify --print-certs "$file" | grep -F 'Signer #1 certificate SHA-256 digest:'
+          done > output/delivery/signing-certificates.txt
+          test "$(sort -u output/delivery/signing-certificates.txt | wc -l)" -eq 1
+          grep -Fq ec846b5ee51ab8c5bc79f1b7f5c3b1ad19eefc39f7687db051899aa14881bb3e output/delivery/signing-certificates.txt
+          "$tools/aapt2" dump badging "$apk" > output/delivery/apk-badging.txt
+          grep -Fq "name='org.oregonlandexplorer.expanded' versionCode='19' versionName='0.11.0'" output/delivery/apk-badging.txt
+          cp "$apk" output/delivery/Oregon-Land-Explorer-v0.11.0.apk
+          cp output/apk-validation.json output/delivery/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify in-place upgrade, local WebP rendering, and basemap state in airplane mode
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/test-aerial-upgrade.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-v0.11.0-apk
+          path: output/delivery/
+          if-no-files-found: error
+
+  imagery:
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and inspect Marion County OSIP 2024 offline imagery
+        run: |
+          python -m pip install Pillow shapely pyproj pmtiles
+          mkdir -p output
+          curl -fsSL https://github.com/imissthefuhrer/Oregon-Land-Explorer/releases/download/marion-county-v0.4.0/county-boundary.json -o output/county-boundary.json
+          echo '6cea3e3c17519a426decfd8f3b12eb59cb6b60f5bc98de4a4a5d4de4ba9abd6a  output/county-boundary.json' | sha256sum -c
+          python -m pipeline.marion_aerial output/county-boundary.json output/imagery --cache output/imagery-cache
+          python -m pipeline.verify_marion_aerial output/imagery/marion-aerial.olepack output/imagery/marion-aerial-validation.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-marion-aerial
+          path: |
+            output/imagery/marion-aerial.olepack
+            output/imagery/marion-aerial-validation.json
+          compression-level: 0
+          if-no-files-found: error
+
+  publish:
+    needs: [android, imagery]
+    runs-on: ubuntu-24.04
+    permissions: {contents: write}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: verified-*
+          merge-multiple: true
+          path: delivery
+      - name: Publish both independently downloadable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd delivery
+          sha256sum Oregon-Land-Explorer-v0.11.0.apk marion-aerial.olepack > SHA256SUMS.txt
+          tag=v0.11.0
+          gh release create "$tag" Oregon-Land-Explorer-v0.11.0.apk marion-aerial.olepack SHA256SUMS.txt apk-validation.json marion-aerial-validation.json signing-certificates.txt android-acceptance.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Oregon Land Explorer v0.11.0' \
+            --notes 'Install the signed APK over v0.10.2. Import marion-aerial.olepack from Region → Import .olepack from Downloads. On the map, tap Layers → Aerial for Marion County OSIP 2024 imagery.'
+          for name in Oregon-Land-Explorer-v0.11.0.apk marion-aerial.olepack SHA256SUMS.txt; do
+            url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name"
+            local_size="$(stat -c %s "$name")"
+            remote_size="$(curl -fsSLI "$url" | tr -d '\r' | awk 'tolower($1)=="content-length:"{value=$2} END{print value}')"
+            test "$remote_size" = "$local_size"
+            printf '%s  %s\n' "$local_size" "$url"
+          done
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets

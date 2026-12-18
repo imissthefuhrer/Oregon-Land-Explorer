@@ -12,6 +12,9 @@ class Region(private val context: Context) {
     val packages: List<MapPackage>
     val manifest: JSONObject
     val parcelPackages: List<MapPackage>
+    private val aerialPackages: List<MapPackage>
+    val aerialLayerIds: List<String> get() = aerialPackages.map { aerialLayerId(it) }
+    private fun aerialLayerId(pack: MapPackage) = "aerial-${pack.id}"
     val ownerPackages: List<MapPackage>
     val publicLandPackages: List<MapPackage>
     val publicLandLayerIds: List<String> get() = publicLandPackages.flatMap {
@@ -50,6 +53,8 @@ class Region(private val context: Context) {
         } }
         base=bases.firstOrNull() ?: error("Enable an installed vector basemap")
         parcelPackages=active.filter { it.kind in listOf("parcels","legacy") }
+        aerialPackages = active.filter { it.kind == "aerial" || it.kind == "legacy" }
+            .sortedWith(compareBy({ it.manifest.optString("imagery_capture_date") }, { it.manifest.getInt("maxzoom") }, { it.id }))
         ownerPackages=active.filter { it.kind=="owners" }
         publicLandPackages=active.filter { it.kind=="public-land" }
         for(pack in active) {
@@ -137,7 +142,15 @@ class Region(private val context: Context) {
         if(!all && !assigned) return false
         return countyBoundary?.let { ParcelDatabase.containsGeometry(it,latitude,longitude) } ?: false
     }
-    fun containsAerial(latitude: Double,longitude: Double)=packages.any { it.enabled && it.kind in listOf("aerial","legacy") && it.contains(latitude,longitude) }
+    fun containsAerial(latitude: Double, longitude: Double) = aerialPackages.any { pack ->
+        pack.contains(latitude, longitude) && (pack.manifest.optJSONObject("coverage_geometry")?.let {
+            runCatching { ParcelDatabase.containsGeometry(it, latitude, longitude) }.getOrDefault(false)
+        } ?: true)
+    }
+
+    fun aerialStartsAtZoom(latitude: Double, longitude: Double): Int? = aerialPackages
+        .filter { it.contains(latitude, longitude) }
+        .minOfOrNull { it.manifest.getInt("minzoom") }
     fun style(aerial: Boolean=false): String {
         val style=JSONObject(styleTemplate)
         val sources = style.getJSONObject("sources")
@@ -176,12 +189,13 @@ class Region(private val context: Context) {
                 layers.put(copy)
             }
         }
-        if(aerial) {
-            for(pack in packages.filter { it.enabled && it.kind in listOf("aerial","legacy") }) {
-                val source="aerial-${pack.id}"
-                style.getJSONObject("sources").put(source,tileSource(pack,"aerial.pmtiles","raster"))
-                layers.put(JSONObject().put("id",source).put("type","raster").put("source",source).put("paint",JSONObject().put("raster-fade-duration",0)))
-            }
+        for (pack in aerialPackages) {
+            val source = aerialLayerId(pack)
+            sources.put(source, tileSource(pack, "aerial.pmtiles", "raster"))
+            layers.put(JSONObject().put("id", source).put("type", "raster").put("source", source)
+                .put("minzoom", pack.manifest.getInt("minzoom"))
+                .put("layout", JSONObject().put("visibility", if (aerial) "visible" else "none"))
+                .put("paint", JSONObject().put("raster-fade-duration", 0)))
         }
         for(pack in publicLandPackages) {
             val source = "public-land-${pack.id}"

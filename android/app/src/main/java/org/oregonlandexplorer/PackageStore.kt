@@ -40,7 +40,7 @@ class PackageStore(private val context: Context) {
     fun importPackage(input: InputStream, bundled: Boolean = false): MapPackage = synchronized(LOCK) { importVersion(input,bundled) }
     private fun importVersion(
         input: InputStream, bundled: Boolean = false, working: JSONObject? = null,
-        maximumBytes: Long = MAX_TOTAL
+        maximumBytes: Long = MAX_AERIAL_DOWNLOAD
     ): MapPackage {
         val stage=File(root,".staging-${UUID.randomUUID()}").apply { mkdir() }
         try {
@@ -60,7 +60,7 @@ class PackageStore(private val context: Context) {
                             require(size <= memberLimit) {
                                 "$name exceeds its allowed uncompressed size of $memberLimit bytes"
                             }
-                            require(total <= maximumBytes && total <= MAX_TOTAL) {
+                            require(total <= maximumBytes && total <= MAX_AERIAL_DOWNLOAD) {
                                 "Package exceeds its allowed uncompressed total while reading $name"
                             }
                             out.write(buffer,0,n)
@@ -73,6 +73,9 @@ class PackageStore(private val context: Context) {
             require("manifest.json" in seen) { "Missing manifest.json; choose an .olepack archive" }
             val m=JSONObject(File(stage,"manifest.json").readText())
             validate(stage,m,seen)
+            require(total <= MAX_TOTAL || m.optString("kind") == "aerial") {
+                "Only standalone aerial packages may exceed 512 MiB"
+            }
             val id=m.getString("id")
             val revision=m.optInt("revision",1)
             val digest=sha(File(stage,"manifest.json"))
@@ -85,6 +88,10 @@ class PackageStore(private val context: Context) {
             }
             if(previous!=null && !bundled) {
                 val old=MapPackage(File(root,previous.getString("current")),true)
+                if (old.kind == "aerial" || m.optString("kind") == "aerial") {
+                    require(old.kind == m.optString("kind") &&
+                        old.manifest.optString("county") == m.optString("county")) { "Aerial package identity changed" }
+                }
                 require(old.manifest.optString("identity_strategy")==m.optString("identity_strategy") && old.manifest.optString("source_namespace")==m.optString("source_namespace")) { "Package identity namespace changed; import a separately named region instead" }
                 val sourceFloor=previous.optString("max_source_updated_at",old.manifest.optString("source_updated_at",""))
                 if(sourceFloor.isNotEmpty() && sourceFloor!="null") {
@@ -125,15 +132,21 @@ class PackageStore(private val context: Context) {
         try {
             input.use { source -> incoming.outputStream().use { out ->
                 val buffer=ByteArray(65536);var total=0L
-                while(true) {val n=source.read(buffer);if(n<0) break;total+=n;require(total<=MAX_TOTAL) { "Download exceeds the 512 MiB safety limit" };out.write(buffer,0,n)}
+                while(true) {val n=source.read(buffer);if(n<0) break;total+=n;require(total<=MAX_AERIAL_DOWNLOAD) { "Download exceeds the 2 GiB safety limit" };out.write(buffer,0,n)}
             } }
             java.util.zip.ZipFile(incoming).use { zip ->
                 if(zip.getEntry("bundle.json")==null) {
+                    if (incoming.length() > MAX_TOTAL) {
+                        require(zip.size() == 2 && zip.getEntry("aerial.pmtiles") != null) {
+                            "Only standalone aerial packages may exceed 512 MiB"
+                        }
+                    }
                     require(zip.getEntry("manifest.json")!=null) { "This is a download ZIP, not a map package. Choose a county installation ZIP or extract the .olepack inside your download." }
                     progress("Validating map package…")
                     incoming.inputStream().use { importPackage(it) };return 1
                 }
             }
+            require(incoming.length() <= MAX_TOTAL) { "County download exceeds the 512 MiB safety limit" }
             return synchronized(LOCK) {
                 CountyBundle.open(context,incoming,progress).use { bundle ->
                     val working=JSONObject(registry().toString())
@@ -256,9 +269,10 @@ class PackageStore(private val context: Context) {
                 ParcelDatabase.prepareLegacy(MapPackage(dir,true),File(context.filesDir,"parcel-indexes"))
             }
         }
+        if (kind == "aerial") require(files == setOf("aerial.pmtiles")) { "Invalid aerial payload" }
         if(kind=="vector") require(m.getString("tile_schema")=="oregon-outdoor-v1") { "Unsupported outdoor tile schema" }
         if(kind in listOf("legacy","vector","aerial") || (kind in listOf("parcels","public-land") && m.getInt("schema_version")==3)) {
-            val low=m.getInt("minzoom");val high=m.getInt("maxzoom");require(low in 0..high && high<=18)
+            val low=m.getInt("minzoom");val high=m.getInt("maxzoom");require(low in 0..high && high <= if (kind == "aerial") 22 else 18)
             val name=when(kind) { "vector" -> "basemap.pmtiles"; "parcels","public-land" -> "parcels.pmtiles"; else -> "aerial.pmtiles" }
             require(name in files)
             RandomAccessFile(File(dir,name),"r").use { f ->
@@ -266,7 +280,12 @@ class PackageStore(private val context: Context) {
                 require(String(header.copyOfRange(0,7),Charsets.US_ASCII)=="PMTiles" && header[7].toInt()==3) { "Invalid PMTiles v3 header" }
                 val h=java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 for(offset in listOf(8,24,40,56)) { val start=h.getLong(offset);val length=h.getLong(offset+8);require(length>=0 && ((length==0L && start==0L) || (start>=127 && start<=f.length() && length<=f.length()-start))) { "Invalid PMTiles offsets" } }
-                require(header[99].toInt()==(if(kind in listOf("vector","parcels","public-land")) 1 else 3)) { "Wrong PMTiles tile type" }
+                val types = when (kind) {
+                    "vector", "parcels", "public-land" -> setOf(1)
+                    "aerial" -> setOf(2, 3, 4) // PNG, JPEG, WebP
+                    else -> setOf(3)
+                }
+                require(header[99].toInt() in types) { "Wrong PMTiles tile type" }
                 require(header[100].toInt()==low && header[101].toInt()==high) { "PMTiles zooms disagree with manifest" }
             }
         }
@@ -274,8 +293,10 @@ class PackageStore(private val context: Context) {
     companion object {
         private val LOCK=Any()
         private const val MAX_TOTAL=512L*1024*1024
+        private const val MAX_AERIAL_DOWNLOAD=2L*1024*1024*1024
         private val ALLOWED=setOf("manifest.json","basemap.pmtiles","aerial.pmtiles","parcels.geojson","parcels.pmtiles","parcels.sqlite","parcel-validation.json","source-record-hashes.json","source-metadata.json","owners.sqlite","owner-validation.json")
         private fun limit(name: String) = when(name) {
+            "aerial.pmtiles" -> MAX_AERIAL_DOWNLOAD
             "manifest.json", "owner-validation.json", "parcel-validation.json" -> 128L * 1024
             "parcels.geojson" -> 64L * 1024 * 1024
             // ODF stores repaired source geometry in this audit. We only stream and hash it.
