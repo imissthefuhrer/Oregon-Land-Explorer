@@ -132,7 +132,7 @@ class PackageStore(private val context: Context) {
         try {
             input.use { source -> incoming.outputStream().use { out ->
                 val buffer=ByteArray(65536);var total=0L
-                while(true) {val n=source.read(buffer);if(n<0) break;total+=n;require(total<=MAX_AERIAL_DOWNLOAD) { "Download exceeds the 2 GiB safety limit" };out.write(buffer,0,n)}
+                while(true) {val n=source.read(buffer);if(n<0) break;total+=n;require(total<=MAX_AERIAL_DOWNLOAD) { "Download exceeds the 8 GiB package limit" };out.write(buffer,0,n)}
             } }
             java.util.zip.ZipFile(incoming).use { zip ->
                 if(zip.getEntry("bundle.json")==null) {
@@ -293,7 +293,7 @@ class PackageStore(private val context: Context) {
     companion object {
         private val LOCK=Any()
         private const val MAX_TOTAL=512L*1024*1024
-        private const val MAX_AERIAL_DOWNLOAD=2L*1024*1024*1024
+        private const val MAX_AERIAL_DOWNLOAD=8L*1024*1024*1024
         private val ALLOWED=setOf("manifest.json","basemap.pmtiles","aerial.pmtiles","parcels.geojson","parcels.pmtiles","parcels.sqlite","parcel-validation.json","source-record-hashes.json","source-metadata.json","owners.sqlite","owner-validation.json")
         private fun limit(name: String) = when(name) {
             "aerial.pmtiles" -> MAX_AERIAL_DOWNLOAD

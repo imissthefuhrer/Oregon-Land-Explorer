@@ -39,7 +39,9 @@ class AerialBasemapTest {
         device.executeShellCommand("svc data disable")
         assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
         val aerial = instrumentation.context.assets.open("aerial-acceptance.olepack").use { store.importPackage(it) }
+        val better = instrumentation.context.assets.open("aerial-detail.olepack").use { store.importPackage(it) }
         val layer = "aerial-${aerial.id}"
+        val detailLayer = "aerial-${better.id}"
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitForMap(scenario)
@@ -47,10 +49,16 @@ class AerialBasemapTest {
                 val point = installed.manifest.getJSONObject("selection_test").let {
                     LatLng(it.getDouble("latitude"), it.getDouble("longitude"))
                 }
-                assertTrue(installed.containsAerial(point.latitude, point.longitude))
+                assertNotNull(installed.aerialStartsAtZoom(point.latitude, point.longitude))
+                assertEquals(17, aerial.manifest.getInt("maxzoom"))
+                assertEquals(19, better.manifest.getInt("maxzoom"))
+                val overlap = LatLng(45.113, -122.907)
+                assertTrue(aerial.contains(overlap.latitude, overlap.longitude))
+                assertTrue(better.contains(overlap.latitude, overlap.longitude))
+                assertFalse(better.contains(point.latitude, point.longitude))
                 scenario.onActivity {
                     it.map!!.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
-                        .target(point).zoom(16.0).bearing(32.0).tilt(20.0).build()))
+                        .target(point).zoom(20.0).bearing(32.0).tilt(20.0).build()))
                     it.onLocationChanged(Location("test").apply {
                         latitude = point.latitude
                         longitude = point.longitude
@@ -75,7 +83,12 @@ class AerialBasemapTest {
                 scenario.onActivity {
                     assertSame(style, it.map!!.style)
                     assertEquals(camera, it.map!!.cameraPosition)
+                    assertEquals(20.0, camera.zoom, 0.001)
                     assertEquals(Property.VISIBLE, style.getLayer(layer)!!.visibility.value)
+                    assertEquals(Property.VISIBLE, style.getLayer(detailLayer)!!.visibility.value)
+                    val layers = style.layers.map { current -> current.id }
+                    assertTrue(layers.indexOf(layer) < layers.indexOf(detailLayer))
+                    assertTrue(layers.indexOf(detailLayer) < layers.indexOf("parcel-line"))
                     val screen = it.map!!.projection.toScreenLocation(point)
                     assertTrue(it.map!!.queryRenderedFeatures(screen, "selected-point").isNotEmpty())
                     assertTrue(it.map!!.queryRenderedFeatures(screen, "gps-dot").isNotEmpty())
@@ -104,6 +117,7 @@ class AerialBasemapTest {
                 }
             }
         } finally {
+            store.remove(better.id)
             store.remove(aerial.id)
         }
         assertEquals(installedBefore, store.installed().associate { it.id to it.directory })

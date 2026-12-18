@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
+import re
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -24,7 +25,7 @@ LOW_ZOOM = 8
 HIGH_ZOOM = 17
 TILE_SIZE = 256
 BLOCK_SIZE = 16
-PACKAGE_ID = 'marion-aerial'
+STANDARD_PACKAGE_ID = 'marion-aerial'
 
 
 def blocks(coverage, bounds, low, high):
@@ -103,8 +104,15 @@ def export_block(job, coverage, cache):
     return result
 
 
-def build(boundary, output, cache, jobs, high, revision):
+def build(boundary, output, cache, jobs, high, revision, package_id, subset):
     geometry = shape(json.loads(boundary.read_text())['features'][0]['geometry'])
+    if subset:
+        west, south, east, north = subset
+        if west >= east or south >= north:
+            raise ValueError('Regional bounds must be WEST SOUTH EAST NORTH')
+        geometry = geometry.intersection(box(*subset))
+        if geometry.is_empty or geometry.area == 0:
+            raise ValueError('Regional bounds must intersect Marion County')
     project = Transformer.from_crs(4326, 3857, always_xy=True)
     unproject = Transformer.from_crs(3857, 4326, always_xy=True)
     coverage = transform(project.transform, geometry).simplify(12, preserve_topology=True)
@@ -112,7 +120,7 @@ def build(boundary, output, cache, jobs, high, revision):
     bounds = geometry.bounds
     requests = list(blocks(coverage, bounds, LOW_ZOOM, high))
     print(f'{len(requests)} intersecting export blocks; Marion County through zoom {high}', flush=True)
-    root = output / PACKAGE_ID
+    root = output / package_id
     root.mkdir(parents=True, exist_ok=True)
     cache.mkdir(parents=True, exist_ok=True)
 
@@ -144,12 +152,13 @@ def build(boundary, output, cache, jobs, high, revision):
             tile_count = index.execute('SELECT count(*) FROM tile').fetchone()[0]
     pending.replace(archive)
     finish(root, {
-        'id': PACKAGE_ID, 'name': 'Marion County aerial · OSIP 2024', 'county': '41047',
+        'id': package_id, 'name': 'Marion County aerial · OSIP 2024' + (f' · {package_id}' if subset else ''),
+        'county': '41047',
         'bbox': bounds, 'minzoom': LOW_ZOOM, 'maxzoom': high, 'revision': revision,
     }, 'aerial', compact=True, tile_count=tile_count, imagery_source=SOURCE,
         imagery_capture_date='2024', attribution=ATTRIBUTION,
         coverage_geometry=json.loads(json.dumps(mapping(geometry)), parse_float=lambda value: round(float(value), 6)))
-    print(f'{tile_count} tiles; {(output / (PACKAGE_ID + ".olepack")).stat().st_size:,} package bytes', flush=True)
+    print(f'{tile_count} tiles; {(output / (package_id + ".olepack")).stat().st_size:,} package bytes', flush=True)
 
 
 if __name__ == '__main__':
@@ -158,7 +167,14 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--jobs', type=int, default=4)
-    parser.add_argument('--maxzoom', type=int, choices=range(8, HIGH_ZOOM + 1), default=HIGH_ZOOM)
+    parser.add_argument('--maxzoom', type=int, choices=range(LOW_ZOOM, 20), default=HIGH_ZOOM)
     parser.add_argument('--revision', type=int, default=1)
+    parser.add_argument('--package-id', default=STANDARD_PACKAGE_ID)
+    parser.add_argument('--bounds', type=float, nargs=4, metavar=('WEST', 'SOUTH', 'EAST', 'NORTH'))
     args = parser.parse_args()
-    build(args.boundary, args.output, args.cache, args.jobs, args.maxzoom, args.revision)
+    if not re.fullmatch(r'[a-z][a-z0-9-]{0,63}', args.package_id):
+        parser.error('Provide a valid lowercase package ID')
+    if args.bounds and args.package_id == STANDARD_PACKAGE_ID:
+        parser.error('Use a separate package ID for a regional archive')
+    build(args.boundary, args.output, args.cache, args.jobs, args.maxzoom, args.revision,
+          args.package_id, args.bounds)

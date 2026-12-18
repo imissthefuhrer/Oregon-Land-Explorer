@@ -25,7 +25,7 @@ SAMPLES = {
 
 
 def verify(package):
-    assert package.stat().st_size < 2_000_000_000, 'Package exceeds the planned release asset size'
+    assert package.stat().st_size < 2 * 1024**3, 'County release asset exceeds GitHub’s asset limit'
     with ZipFile(package) as source, TemporaryFile() as payload:
         assert set(source.namelist()) == {'aerial.pmtiles', 'manifest.json'}
         manifest_bytes = source.read('manifest.json')

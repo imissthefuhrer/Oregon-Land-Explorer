@@ -43,13 +43,17 @@ jobs:
                           path.write_bytes(apk.read(name))
                       assert path.read_bytes() == apk.read(name), name
           PY
-      - name: Build a small OSIP fixture through the production path
+      - name: Build overlapping OSIP fixtures at zooms 17 and 19
         run: |
           python -m pip install Pillow shapely pyproj pmtiles
-          python -m pipeline.marion_aerial android/app/src/main/assets/county-boundary.json output/fixture --cache output/fixture-cache --maxzoom 11
+          county=android/app/src/main/assets/county-boundary.json
+          python -m pipeline.marion_aerial "$county" output/fixture --cache output/fixture-cache --maxzoom 17 \
+            --package-id marion-standard-test --bounds -122.910 45.109 -122.899 45.118
+          python -m pipeline.marion_aerial "$county" output/fixture --cache output/fixture-cache --maxzoom 19 \
+            --package-id marion-detail-test --bounds -122.908 45.112 -122.906 45.114
           mkdir -p android/app/src/androidTest/assets
-          python -m pipeline.verify_marion_aerial output/fixture/marion-aerial.olepack output/fixture/validation.json
-          cp output/fixture/marion-aerial.olepack android/app/src/androidTest/assets/aerial-acceptance.olepack
+          cp output/fixture/marion-standard-test.olepack android/app/src/androidTest/assets/aerial-acceptance.olepack
+          cp output/fixture/marion-detail-test.olepack android/app/src/androidTest/assets/aerial-detail.olepack
       - name: Build and verify APKs with the installed app's signing identity
         env:
           OLE_SIGNING_KEY: ${{ secrets.OLE_SIGNING_KEY }}

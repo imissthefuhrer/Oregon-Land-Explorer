@@ -158,7 +158,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             map = loaded
             loaded.uiSettings.isLogoEnabled = false
             loaded.uiSettings.isAttributionEnabled = false // Full source attribution lives in the Info sheet.
-            loaded.setMaxZoomPreference(22.0)
+            // The camera can overzoom both imagery and parcel tiles.
+            loaded.setMaxZoomPreference(24.0)
             // Map-ready can precede native renderer creation during recreation.
             // Renderer-dependent cache policy belongs after its first complete frame.
             loaded.addOnCameraMoveStartedListener { reason ->
@@ -660,14 +661,14 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val overview = target != null && OregonOverview.contains(target.latitude, target.longitude) &&
             (map?.cameraPosition?.zoom ?: 0.0) < OregonOverview.REGIONAL_ZOOM
         val detail=if(!overview && target!=null && !installed.containsParcel(target.latitude,target.longitude)) " · parcels not installed here" else ""
+        val minimumAerialZoom = if (aerialVisible && target != null) {
+            installed.aerialStartsAtZoom(target.latitude, target.longitude)
+        } else null
         val aerial = when {
             !aerialVisible -> ""
-            target != null && installed.containsAerial(target.latitude, target.longitude) -> {
-                val zoom = map?.cameraPosition?.zoom ?: 0.0
-                val minimum = installed.aerialStartsAtZoom(target.latitude, target.longitude) ?: 0
-                if (zoom < minimum) " · Zoom in for aerial imagery" else " · Aerial"
-            }
-            else -> " · No aerial coverage at map center"
+            minimumAerialZoom == null -> " · No aerial coverage at map center"
+            (map?.cameraPosition?.zoom ?: 0.0) < minimumAerialZoom -> " · Zoom in for aerial imagery"
+            else -> " · Aerial"
         }
         status.text = (if(online) "Online · " else "Offline · ") + when {
             overview -> "Oregon overview"

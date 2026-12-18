@@ -53,8 +53,11 @@ class Region(private val context: Context) {
         } }
         base=bases.firstOrNull() ?: error("Enable an installed vector basemap")
         parcelPackages=active.filter { it.kind in listOf("parcels","legacy") }
+        // Low-resolution coverage stays visible below more detailed packages.
+        // Transparent edges and missing tiles reveal the next available layer.
         aerialPackages = active.filter { it.kind == "aerial" || it.kind == "legacy" }
-            .sortedWith(compareBy({ it.manifest.optString("imagery_capture_date") }, { it.manifest.getInt("maxzoom") }, { it.id }))
+            .sortedWith(compareBy({ it.manifest.getInt("maxzoom") },
+                { it.manifest.optString("imagery_capture_date") }, { it.id }))
         ownerPackages=active.filter { it.kind=="owners" }
         publicLandPackages=active.filter { it.kind=="public-land" }
         for(pack in active) {
@@ -142,15 +145,14 @@ class Region(private val context: Context) {
         if(!all && !assigned) return false
         return countyBoundary?.let { ParcelDatabase.containsGeometry(it,latitude,longitude) } ?: false
     }
-    fun containsAerial(latitude: Double, longitude: Double) = aerialPackages.any { pack ->
-        pack.contains(latitude, longitude) && (pack.manifest.optJSONObject("coverage_geometry")?.let {
-            runCatching { ParcelDatabase.containsGeometry(it, latitude, longitude) }.getOrDefault(false)
-        } ?: true)
-    }
-
     fun aerialStartsAtZoom(latitude: Double, longitude: Double): Int? = aerialPackages
-        .filter { it.contains(latitude, longitude) }
+        .filter { pack ->
+            pack.contains(latitude, longitude) && (pack.manifest.optJSONObject("coverage_geometry")?.let {
+                runCatching { ParcelDatabase.containsGeometry(it, latitude, longitude) }.getOrDefault(false)
+            } ?: true)
+        }
         .minOfOrNull { it.manifest.getInt("minzoom") }
+
     fun style(aerial: Boolean=false): String {
         val style=JSONObject(styleTemplate)
         val sources = style.getJSONObject("sources")
