@@ -146,7 +146,7 @@ def build(boundary, output, cache, jobs, high, revision):
     finish(root, {
         'id': PACKAGE_ID, 'name': 'Marion County aerial · OSIP 2024', 'county': '41047',
         'bbox': bounds, 'minzoom': LOW_ZOOM, 'maxzoom': high, 'revision': revision,
-    }, 'aerial', tile_count=tile_count, imagery_source=SOURCE,
+    }, 'aerial', compact=True, tile_count=tile_count, imagery_source=SOURCE,
         imagery_capture_date='2024', attribution=ATTRIBUTION,
         coverage_geometry=json.loads(json.dumps(mapping(geometry)), parse_float=lambda value: round(float(value), 6)))
     print(f'{tile_count} tiles; {(output / (PACKAGE_ID + ".olepack")).stat().st_size:,} package bytes', flush=True)

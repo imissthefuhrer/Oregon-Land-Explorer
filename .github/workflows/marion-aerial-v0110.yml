@@ -4,6 +4,9 @@ on:
     branches: [feat/marion-aerial-v0.11.0]
     paths: ['.github/workflows/marion-aerial-v0110.yml']
   workflow_dispatch:
+concurrency:
+  group: marion-aerial-v0110
+  cancel-in-progress: true
 permissions:
   actions: read
   contents: read
@@ -45,6 +48,7 @@ jobs:
           python -m pip install Pillow shapely pyproj pmtiles
           python -m pipeline.marion_aerial android/app/src/main/assets/county-boundary.json output/fixture --cache output/fixture-cache --maxzoom 11
           mkdir -p android/app/src/androidTest/assets
+          python -m pipeline.verify_marion_aerial output/fixture/marion-aerial.olepack output/fixture/validation.json
           cp output/fixture/marion-aerial.olepack android/app/src/androidTest/assets/aerial-acceptance.olepack
       - name: Build and verify APKs with the installed app's signing identity
         env:
@@ -138,4 +142,8 @@ jobs:
             test "$remote_size" = "$local_size"
             printf '%s  %s\n' "$local_size" "$url"
           done
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "$RUNNER_TEMP/release.json"
+          while read -r digest name; do
+            jq -e --arg name "$name" --arg digest "sha256:$digest" \
+              '.assets[] | select(.name == $name and .digest == $digest)' "$RUNNER_TEMP/release.json" >/dev/null
+          done < SHA256SUMS.txt
