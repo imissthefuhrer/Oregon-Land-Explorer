@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     @Volatile var lastSelectionMs=0L
     private var prefetchConfigured = false
     private var rendererResumed = false
+    private var resumedAt = 0L
     private var lastFrameAt = 0L
     private var lastCompleteFrameAt = 0L
     private var expectedFrameAfter = 0L
@@ -753,7 +754,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
     override fun onResume() {
         super.onResume()
         rendererResumed = true
+        resumedAt = SystemClock.elapsedRealtime()
         mapView.onResume()
+        // Ask the restored surface to present the current style even when the camera is idle.
+        mapView.post { if (rendererResumed && ready && !destroyed) map?.triggerRepaint() }
         expectFrame()
         logMap("resume")
         startGps()
@@ -797,7 +801,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun trimMapMemory(event: String) {
         LocalTiles.trim()
-        if (rendererResumed && ready && lastFrameAt != 0L && !destroyed) mapView.onLowMemory()
+        if (rendererResumed && ready && lastFrameAt >= resumedAt && !destroyed) mapView.onLowMemory()
         logMap(event)
     }
 

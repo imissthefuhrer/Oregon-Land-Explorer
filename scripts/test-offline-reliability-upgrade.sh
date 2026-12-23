@@ -20,6 +20,9 @@ adb exec-out run-as "$package" find files/map-packages -type f -exec sha256sum {
 adb install -r "$apk"
 adb exec-out run-as "$package" cat "$registry" | cmp output/registry-before.json
 adb exec-out run-as "$package" find files/map-packages -type f -exec sha256sum {} + | sort | cmp output/packages-before.txt
+# Isolate the patched run from the ambient MapLibre cache populated by the baseline.
+# The app's offline packages were compared above and are in a different directory.
+adb shell run-as "$package" rm -f files/mbgl-offline.db files/mbgl-offline.db-wal files/mbgl-offline.db-shm
 adb logcat -c
 adb shell am instrument -w -e class "$test_class" "$runner" | tee output/delivery/navigation-fixed.txt
 adb logcat -d -s OLEMap > output/delivery/map-diagnostics.txt

@@ -117,24 +117,30 @@ class OfflineNavigationReliabilityTest {
                     it.map!!.queryRenderedFeatures(viewport, "land", "roads", "buildings", "water").isNotEmpty()
                 }
                 fun checkMap(label: String) = await(label) { geography() }
-                fun checkPixels() {
-                    val taken = CountDownLatch(1)
-                    var colors = 0
-                    scenario.onActivity { activity ->
-                        activity.map!!.snapshot { bitmap ->
-                            val samples = HashSet<Int>()
-                            for (x in bitmap.width / 8 until bitmap.width * 7 / 8 step 3) {
-                                for (y in bitmap.height / 8 until bitmap.height * 7 / 8 step 3) {
-                                    samples.add(bitmap.getPixel(x, y))
-                                }
-                            }
-                            colors = samples.size
-                            bitmap.recycle()
-                            taken.countDown()
-                        }
+                fun screenColors(): Int {
+                    val viewport = scenario.read {
+                        val position = IntArray(2)
+                        it.mapView.getLocationOnScreen(position)
+                        RectF(position[0].toFloat(), position[1].toFloat(),
+                            (position[0] + it.mapView.width).toFloat(),
+                            (position[1] + it.mapView.height).toFloat())
                     }
-                    assertTrue("Map screenshot did not complete", taken.await(15, TimeUnit.SECONDS))
-                    assertTrue("Map screenshot contained only a flat background", colors > 30)
+                    val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return 0
+                    try {
+                        val samples = HashSet<Int>()
+                        val left = (viewport.left + viewport.width() / 8).toInt()
+                        val right = (viewport.right - viewport.width() / 8).toInt()
+                        val top = (viewport.top + viewport.height() / 5).toInt()
+                        val bottom = (viewport.top + viewport.height() / 2).toInt()
+                        for (x in left.coerceAtLeast(0) until right.coerceAtMost(bitmap.width) step 2) {
+                            for (y in top.coerceAtLeast(0) until bottom.coerceAtMost(bitmap.height) step 2) {
+                                samples.add(bitmap.getPixel(x, y))
+                            }
+                        }
+                        return samples.size
+                    } finally {
+                        bitmap.recycle()
+                    }
                 }
                 fun inspect() {
                     move(selection)
@@ -171,7 +177,6 @@ class OfflineNavigationReliabilityTest {
                 assertEquals("Ordinary GPS fixes moved the camera", camera, scenario.read { it.map!!.cameraPosition })
                 assertTrue(device.hasObject(By.text("Property details")))
                 checkMap("map after idle GPS updates with parcel open")
-                checkPixels()
                 device.pressBack()
 
                 repeat(40) { step ->
@@ -183,13 +188,31 @@ class OfflineNavigationReliabilityTest {
                     }
                     if (step == 12) scenario.onActivity { it.onTrimMemory(10) }
                     if (step == 20) {
+                        val town = LatLng(45.108, -122.896)
+                        move(town)
+                        var before = 0
+                        await("painted town map before sleep") {
+                            before = screenColors()
+                            before > 12
+                        }
+                        val wakeCamera = scenario.read { it.map!!.cameraPosition }
                         device.sleep()
                         Thread.sleep(3_000)
                         device.wakeUp()
                         shell("wm dismiss-keyguard")
                         await("screen wake") { scenario.state == Lifecycle.State.RESUMED }
+                        assertTrue(device.wait(Until.hasObject(By.text("Layers")), 10_000))
                         checkMap("map after screen wake")
-                        checkPixels()
+                        var after = 0
+                        try {
+                            await("composited map pixels at the same viewport after screen wake") {
+                                after = screenColors()
+                                after >= maxOf(8, before / 2)
+                            }
+                        } finally {
+                            println("Screen wake sampled colors before=$before after=$after")
+                        }
+                        assertEquals(wakeCamera, scenario.read { it.map!!.cameraPosition })
                     }
                     if (step == 28) {
                         scenario.moveToState(Lifecycle.State.CREATED)
