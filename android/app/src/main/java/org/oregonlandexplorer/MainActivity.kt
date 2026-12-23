@@ -16,6 +16,9 @@ import android.net.Uri
 import org.json.JSONObject
 import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import org.maplibre.android.constants.MapLibreConstants
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -63,8 +66,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private var viewportGeneration=0L
     private var parcelLoadNote=""
     @Volatile var lastSelectionMs=0L
-    private var tilePolicyApplied=false
-    private var rendererResumed=false
+    private var prefetchConfigured = false
+    private var rendererResumed = false
+    private var lastFrameAt = 0L
+    private var lastCompleteFrameAt = 0L
+    private var expectedFrameAfter = 0L
+    private var nextGpsSummary = 0L
+    private var gpsFixCount = 0
+    private val checkRender = Runnable {
+        if (rendererResumed && ready && lastCompleteFrameAt < expectedFrameAfter) {
+            logMap("no complete frame after resume or camera change")
+        }
+    }
     @Volatile var mapReadyMs=0L
     private val launchedAt=android.os.SystemClock.elapsedRealtime()
     private var destroyed=false
@@ -152,40 +165,44 @@ class MainActivity : AppCompatActivity(), LocationListener {
         button("Info") { showInfo() }
         root.addView(controls)
         setContentView(root)
-        val activity=java.lang.ref.WeakReference(this)
-        LocalTiles.onError={ message -> activity.get()?.let { a -> a.runOnUiThread { if(!a.destroyed) a.status.text="Local tile read failed: $message" } } }
         mapView.getMapAsync { loaded ->
             map = loaded
             loaded.uiSettings.isLogoEnabled = false
             loaded.uiSettings.isAttributionEnabled = false // Full source attribution lives in the Info sheet.
             // The camera can overzoom both imagery and parcel tiles.
             loaded.setMaxZoomPreference(24.0)
-            // Map-ready can precede native renderer creation during recreation.
-            // Renderer-dependent cache policy belongs after its first complete frame.
             loaded.addOnCameraMoveStartedListener { reason ->
                 // Camera moves initiated by the app (including sheet placement)
                 // must not discard an exact tap queued for the current map.
                 if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) parcelGeneration++
                 viewportGeneration++
+                expectFrame()
             }
             loaded.addOnCameraIdleListener { updateStatus();loadLegacyViewport() }
-            mapView.addOnDidFinishRenderingMapListener { fully ->
-                if(fully && rendererResumed && !destroyed) {
-                    if(!tilePolicyApplied) {
-                        tilePolicyApplied=true
-                        loaded.setPrefetchZoomDelta(PARCEL_PREFETCH_ZOOM_DELTA)
-                        loaded.setTileCacheEnabled(false)
+            mapView.addOnDidFailLoadingMapListener { logMap("MapLibre style load failed", warning = true) }
+            mapView.addOnDidFinishRenderingFrameListener { fully, _, _ ->
+                if (rendererResumed && !destroyed) {
+                    lastFrameAt = SystemClock.elapsedRealtime()
+                    if (fully && ready) {
+                        lastCompleteFrameAt = lastFrameAt
+                        if (mapReadyMs == 0L) mapReadyMs = lastFrameAt - launchedAt
+                        if (!prefetchConfigured) {
+                            prefetchConfigured = true
+                            // Apply once outside the native render callback. Keep the native tile cache.
+                            mapView.post { if (!destroyed) loaded.setPrefetchZoomDelta(PARCEL_PREFETCH_ZOOM_DELTA) }
+                        }
                     }
-                    if(mapReadyMs==0L) mapReadyMs=android.os.SystemClock.elapsedRealtime()-launchedAt
                 }
             }
             loaded.addOnMapClickListener { point -> selectParcel(point) }
             Thread {
                 try {
                     val installed = Region(this)
-                    runOnUiThread { if(!destroyed) { region = installed; loadMap(installed) } }
+                    runOnUiThread { if(!destroyed) {
+                        loadMap(installed, resetCamera = savedInstanceState?.getBoolean(MapLibreConstants.STATE_HAS_SAVED_STATE) != true)
+                    } }
                 } catch (error: Exception) {
-                    runOnUiThread { status.text = "Map installation failed: ${error.message}" }
+                    runOnUiThread { if (!destroyed) status.text = "Map installation failed: ${error.message}" }
                 }
             }.start()
         }
@@ -222,11 +239,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
             for(name in installed.parcelLayerIds) style.getLayer(name)?.setProperties(visibility(if(parcelVisible) Property.VISIBLE else Property.NONE))
             for(name in installed.publicLandLayerIds) style.getLayer(name)?.setProperties(
                 visibility(if(publicLandVisible) Property.VISIBLE else Property.NONE))
-            fix?.let { onLocationChanged(it) }
-            LocalTiles.retain(installed.localTileKeys)
+            region = installed
             ready = true
             applyBasemap()
-            if(resetCamera) home() else camera?.let { map?.moveCamera(CameraUpdateFactory.newCameraPosition(it)) }
+            if(resetCamera) home() else if (camera != null && map?.cameraPosition != camera) {
+                map?.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
+            }
+            fix?.let { renderLocation(it) }
+            expectFrame()
+            logMap("style ready")
             updateStatus();loadLegacyViewport()
         }
     }
@@ -599,7 +620,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             try {
                 action()
                 val updated=Region(this)
-                runOnUiThread { if(!destroyed) { region=updated;importing=false;loadMap(updated,false) } }
+                runOnUiThread { if(!destroyed) { importing=false;loadMap(updated,false) } }
             } catch(e: Exception) {
                 runOnUiThread { importing=false;sheet("Package operation failed", "${e.message}\nThe previous map remains available.") }
             }
@@ -697,14 +718,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
         } catch(error: Exception) { locationStatus.text="GPS unavailable: ${error.message}" }
     }
     private fun recenter(location: Location) {
-        map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude,location.longitude),17.0))
+        val currentMap = map?.takeIf { ready && rendererResumed } ?: return
         recenterOnFix=false
+        currentMap.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(location.latitude,location.longitude),17.0))
     }
-    override fun onLocationChanged(location: Location) {
-        fix=location
+
+    private fun renderLocation(location: Location) {
+        if (!ready || !rendererResumed) return
         map?.style?.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(location.longitude,location.latitude)))
         locationStatus.text="GPS ±${location.accuracy.toInt()} m" + if(region?.contains(location.latitude,location.longitude)==true) "" else " · location outside detailed map coverage"
         if(recenterOnFix) recenter(location)
+    }
+
+    override fun onLocationChanged(location: Location) {
+        if (destroyed || !rendererResumed || location.latitude !in -90.0..90.0 ||
+            location.longitude !in -180.0..180.0) return
+        fix=location
+        renderLocation(location)
+        gpsFixCount++
+        val now = SystemClock.elapsedRealtime()
+        if (now >= nextGpsSummary) {
+            logMap("GPS updates=$gpsFixCount")
+            nextGpsSummary = now + 60_000L
+        }
     }
     override fun onProviderDisabled(provider: String) { locationStatus.text="Location provider disabled" }
     override fun onProviderEnabled(provider: String) { locationStatus.text="Waiting for GPS fix…" }
@@ -714,11 +750,73 @@ class MainActivity : AppCompatActivity(), LocationListener {
         else locationStatus.text="Location permission denied · map still works offline"
     }
     override fun onStart() { super.onStart(); mapView.onStart(); connectivity.registerDefaultNetworkCallback(networkCallback); networkRegistered=true }
-    override fun onResume() { super.onResume();tilePolicyApplied=false;rendererResumed=true;mapView.onResume(); startGps() }
-    override fun onPause() { rendererResumed=false;locations.removeUpdates(this); mapView.onPause(); super.onPause() }
+    override fun onResume() {
+        super.onResume()
+        rendererResumed = true
+        mapView.onResume()
+        expectFrame()
+        logMap("resume")
+        startGps()
+        fix?.let { renderLocation(it) }
+    }
+
+    override fun onPause() {
+        rendererResumed = false
+        mapView.removeCallbacks(checkRender)
+        locations.removeUpdates(this)
+        logMap("pause")
+        mapView.onPause()
+        super.onPause()
+    }
+
     override fun onStop() { if(networkRegistered) { connectivity.unregisterNetworkCallback(networkCallback); networkRegistered=false }; mapView.onStop(); super.onStop() }
-    override fun onDestroy() { destroyed=true;parcelGeneration++;viewportGeneration++;parcelWork.shutdownNow();legacyWork.shutdownNow();mapView.onDestroy();super.onDestroy() }
-    override fun onTrimMemory(level: Int) { super.onTrimMemory(level);if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) { if(rendererResumed && tilePolicyApplied && !destroyed) mapView.onLowMemory();LocalTiles.trim() } }
+
+    override fun onDestroy() {
+        destroyed=true
+        mapView.removeCallbacks(checkRender)
+        parcelGeneration++
+        viewportGeneration++
+        parcelWork.shutdownNow()
+        legacyWork.shutdownNow()
+        mapView.onDestroy()
+        region = null
+        map = null
+        super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // UI_HIDDEN is a lifecycle notification. Actual pressure can trim the directory cache.
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            trimMapMemory("trim level=$level")
+        }
+    }
+
+    private fun trimMapMemory(event: String) {
+        LocalTiles.trim()
+        if (rendererResumed && ready && lastFrameAt != 0L && !destroyed) mapView.onLowMemory()
+        logMap(event)
+    }
+
+    private fun expectFrame() {
+        if (!rendererResumed || destroyed) return
+        expectedFrameAfter = SystemClock.elapsedRealtime()
+        mapView.removeCallbacks(checkRender)
+        mapView.postDelayed(checkRender, 8_000L)
+    }
+
+    private fun logMap(event: String, warning: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val summary = "$event ready=$ready resumed=$rendererResumed aerial=$aerialVisible " +
+            "frameAgeMs=${if (lastFrameAt == 0L) -1 else now - lastFrameAt} " +
+            "completeFrameAgeMs=${if (lastCompleteFrameAt == 0L) -1 else now - lastCompleteFrameAt} " +
+            LocalTiles.diagnostics()
+        if (warning) Log.w("OLEMap", summary) else Log.i("OLEMap", summary)
+    }
+
     companion object {
         private val EMPTY_SELECTION = FeatureCollection.fromFeatures(emptyList<Feature>())
         // Native prefetch is a zoom delta, not a geographic ring. Zero avoids an
@@ -727,7 +825,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         private const val LEGACY_PARCEL_ZOOM = 14f
         const val LEGACY_PREFETCH_MARGIN=0.10
     }
-    override fun onLowMemory() { super.onLowMemory(); if(rendererResumed && tilePolicyApplied && !destroyed) mapView.onLowMemory();LocalTiles.trim() }
+    override fun onLowMemory() { super.onLowMemory(); trimMapMemory("low memory") }
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     private val Int.dp get() = (this*resources.displayMetrics.density).toInt()
 }

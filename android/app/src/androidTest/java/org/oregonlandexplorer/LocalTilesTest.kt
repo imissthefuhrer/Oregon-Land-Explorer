@@ -29,10 +29,12 @@ class LocalTilesTest {
         val packs=store.installed().associateBy { it.id }
         val f=fixtures();val bodies=f.getJSONArray("bodies")
         var url="";var expected=""
+        val archives = mutableListOf<LocalTiles.Archive>()
         for(i in 0 until bodies.length()) {
             val row=bodies.getJSONObject(i)
             val key=LocalTiles.register(File(packs.getValue(row.getString("pack")).directory,row.getString("payload")))
-            val body=LocalTiles.tile(key,row.getInt("z"),row.getInt("x"),row.getInt("y"))!!
+            archives.add(key)
+            val body=key.tile(row.getInt("z"),row.getInt("x"),row.getInt("y"))!!
             assertEquals(row.getString("sha256"),hash(body))
             if(i==0) {
                 url=LocalTiles.source(key,"vector").getJSONArray("tiles").getString(0)
@@ -45,7 +47,7 @@ class LocalTilesTest {
         val key=LocalTiles.register(file);val nested=f.getJSONArray("nested")
         for(i in 0 until nested.length()) {
             val row=nested.getJSONObject(i)
-            assertEquals(row.getString("sha256"),hash(LocalTiles.tile(key,row.getInt("z"),row.getInt("x"),row.getInt("y"))!!))
+            assertEquals(row.getString("sha256"),hash(key.tile(row.getInt("z"),row.getInt("x"),row.getInt("y"))!!))
         }
         LocalTiles.install()
         val done=CountDownLatch(1);val result=java.util.concurrent.atomic.AtomicReference<ByteArray>();val failure=java.util.concurrent.atomic.AtomicReference<String>()
@@ -62,6 +64,7 @@ class LocalTilesTest {
         val until=android.os.SystemClock.elapsedRealtime()+10000
         while(LocalTiles.pendingRequests()>0 && android.os.SystemClock.elapsedRealtime()<until) Thread.sleep(50)
         assertEquals(0,LocalTiles.pendingRequests())
+        java.lang.ref.Reference.reachabilityFence(archives)
         assertTrue(LocalTiles.cacheBytes()<=8*1024*1024)
         assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,context.checkSelfPermission(android.Manifest.permission.INTERNET))
     }

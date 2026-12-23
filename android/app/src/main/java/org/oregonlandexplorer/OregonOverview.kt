@@ -8,7 +8,7 @@ import org.json.JSONObject
 import org.maplibre.android.geometry.LatLngBounds
 
 internal class OregonOverview(context: Context) {
-    val key: String
+    private val tiles: LocalTiles.Archive
     private val template = context.assets.open("oregon-overview-style.json").bufferedReader().use { it.readText() }
 
     init {
@@ -29,7 +29,7 @@ internal class OregonOverview(context: Context) {
                 }
             }
         }
-        key = LocalTiles.register(archive)
+        tiles = LocalTiles.register(archive)
     }
 
     fun style(packages: List<MapPackage>): JSONObject {
@@ -44,7 +44,7 @@ internal class OregonOverview(context: Context) {
                 }
             }.toSortedSet()
         return JSONObject(template).apply {
-            getJSONObject("sources").put("oregon-overview", LocalTiles.source(key, "vector"))
+            getJSONObject("sources").put("oregon-overview", LocalTiles.source(tiles, "vector"))
             if (installed.isNotEmpty()) getJSONArray("layers").getJSONObject(0).getJSONObject("paint").put(
                 "fill-color", JSONArray().put("match").put(JSONArray().put("get").put("fips"))
                     .put(JSONArray(installed.toList())).put(COVERED_COLOR).put(UNINSTALLED_COLOR)

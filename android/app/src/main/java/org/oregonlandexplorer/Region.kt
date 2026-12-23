@@ -21,8 +21,7 @@ class Region(private val context: Context) {
         listOf("public-land-fill-${it.id}", "public-land-line-${it.id}")
     }
     val previousPackageIds: Set<String>
-    private val localSources=HashMap<Pair<String,String>,String>()
-    val localTileKeys: Set<String> get()=localSources.values.toSet() + overview.key
+    private val localSources=HashMap<Pair<String,String>,LocalTiles.Archive>()
     private fun tileSource(pack: MapPackage,name: String,type: String)=LocalTiles.source(localSources.getValue(pack.id to name),type)
     private val styleTemplate=context.assets.open("outdoor-style.json").bufferedReader().use { it.readText() }
     val legacyPackages: List<MapPackage> get()=parcelPackages.filter { !it.tiled }

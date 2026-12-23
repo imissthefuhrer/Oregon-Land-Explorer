@@ -2,6 +2,8 @@ package org.oregonlandexplorer
 
 import android.net.Uri
 import android.util.LruCache
+import android.os.SystemClock
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -14,7 +16,9 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.ArrayBlockingQueue
+import java.lang.ref.WeakReference
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.FutureTask
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -27,14 +31,21 @@ import java.util.zip.GZIPInputStream
 object LocalTiles {
     private const val HOST="tiles.oregon-land-explorer.invalid"
     private const val MAX_BYTES=4*1024*1024
-    private val archives=java.util.concurrent.ConcurrentHashMap<String,Archive>()
-    private val workers=ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,ArrayBlockingQueue<Runnable>(128))
+    private val archives=java.util.concurrent.ConcurrentHashMap<String,WeakReference<Archive>>()
+    // MapLibre limits concurrent requests. Canceled queued tasks are removed immediately.
+    // Keep disk concurrency bounded without rejecting viewport requests during a burst.
+    private val workers=ThreadPoolExecutor(2,2,0L,TimeUnit.MILLISECONDS,LinkedBlockingQueue<Runnable>())
+    private val served=AtomicLong()
+    private val missing=AtomicLong()
+    private val canceled=AtomicLong()
+    private val failed=AtomicLong()
+    private val peakQueue=AtomicLong()
+    private var lastLoggedError=0L
     private val directories=object: LruCache<String,Directory>(8*1024*1024) {
         override fun sizeOf(key: String,value: Directory)=value.ids.size*32+key.length*2
     }
     private var installed=false
     @Volatile var lastError: String?=null
-    @Volatile var onError: ((String)->Unit)?=null
 
     @Synchronized fun install() {
         if(installed) return
@@ -46,68 +57,97 @@ object LocalTiles {
         installed=true
     }
 
-    /** Called during Region preparation on its worker, never during map movement. */
-    fun register(file: File): String {
+    /** The Region that supplies a style owns its archives until the style is replaced. */
+    @Synchronized fun register(file: File): Archive {
         val key=file.parentFile!!.name+"-"+file.name.removeSuffix(".pmtiles")
-        archives.computeIfAbsent(key) { Archive(file) }
-        return key
+        archives[key]?.get()?.let { return it }
+        archives.entries.removeIf { it.value.get() == null }
+        return Archive(key,file).also { archives[key] = WeakReference(it) }
     }
-    fun source(key: String,type: String): JSONObject {
-        val a=archives[key] ?: error("Local tile archive not registered")
-        return JSONObject().put("type",type)
-            .put("tiles",JSONArray().put("https://$HOST/$key/{z}/{x}/{y}"))
-            .put("scheme","xyz").put("minzoom",a.low).put("maxzoom",a.high).put("bounds",JSONArray(a.bounds.toList()))
+
+    fun source(archive: Archive,type: String): JSONObject =
+        JSONObject().put("type",type)
+            .put("tiles",JSONArray().put("https://$HOST/${archive.key}/{z}/{x}/{y}"))
+            .put("scheme","xyz").put("minzoom",archive.low).put("maxzoom",archive.high)
+            .put("bounds",JSONArray(archive.bounds.toList()))
             .also { if(type=="raster") it.put("tileSize",256) }
-    }
-    fun retain(keys: Set<String>) {
-        for(key in archives.keys) if(key !in keys) archives.remove(key)
-        synchronized(directories) {
-            for(key in directories.snapshot().keys) if(key.substringBefore('|') !in keys) directories.remove(key)
-        }
-    }
+
     fun trim()=directories.evictAll()
-    fun tile(key: String,z: Int,x: Int,y: Int): ByteArray?=archives[key]?.tile(key,z,x,y)
     fun cacheBytes()=directories.size()
     fun pendingRequests()=workers.queue.size
+
+    fun diagnostics() = "served=${served.get()} missing=${missing.get()} canceled=${canceled.get()} " +
+        "failed=${failed.get()} queued=${pendingRequests()} peakQueue=${peakQueue.get()} " +
+        "directoryBytes=${cacheBytes()}"
+
+    @Synchronized private fun recordFailure(error: Exception) {
+        failed.incrementAndGet()
+        lastError = when (error) {
+            is java.io.IOException -> "Local archive could not be read"
+            else -> error.message ?: "Cannot read local tile"
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (lastLoggedError == 0L || now - lastLoggedError >= 30_000L) {
+            lastLoggedError = now
+            Log.w("OLEMap", "Tile failure: ${error.javaClass.simpleName}: $lastError ${diagnostics()}")
+        }
+    }
 
     private class Request: HttpRequest {
         @Volatile private var cancelled=false
         private var task: FutureTask<Unit>?=null
         override fun executeRequest(responder: HttpResponder,nativePtr: Long,resourceUrl: String,
                                     dataRange: String?,etag: String?,modified: String?,offlineUsage: Boolean) {
+            val uri = Uri.parse(resourceUrl)
+            val path = uri.pathSegments
+            val archive = path.firstOrNull()?.let { archives[it]?.get() }
             val work=FutureTask<Unit> {
-                if(!cancelled) try {
-                    val uri=Uri.parse(resourceUrl);val p=uri.pathSegments
-                    require(uri.scheme=="https" && uri.host==HOST && p.size==4) { "Remote tile requests are disabled" }
-                    require(dataRange.isNullOrEmpty()) { "Unexpected virtual tile range" }
-                    val body=tile(p[0],p[1].toInt(),p[2].toInt(),p[3].toInt())
-                    if(!cancelled) responder.onResponse(if(body==null) 404 else 200,null,null,
-                        "max-age=31536000, immutable",null,null,null,body ?: ByteArray(0))
-                } catch(error: Exception) {
-                    if(!cancelled) {
-                        val message=error.message ?: "Cannot read local tile"
-                        if(lastError!=message) { lastError=message;onError?.invoke(message) }
-                        responder.handleFailure(HttpRequest.PERMANENT_ERROR,message)
+                try {
+                    if (!cancelled) {
+                        require(uri.scheme=="https" && uri.host==HOST && path.size==4) { "Remote tile requests are disabled" }
+                        require(dataRange.isNullOrEmpty()) { "Unexpected virtual tile range" }
+                        checkNotNull(archive) { "Local tile archive is no longer registered" }
+                        val body=archive.tile(path[1].toInt(),path[2].toInt(),path[3].toInt())
+                        if (!cancelled) {
+                            if (body == null) missing.incrementAndGet() else served.incrementAndGet()
+                            responder.onResponse(if(body==null) 404 else 200,null,null,
+                                if (body == null) null else "max-age=31536000, immutable",
+                                null,null,null,body ?: ByteArray(0))
+                        }
                     }
+                } catch (error: Exception) {
+                    if (!cancelled) {
+                        recordFailure(error)
+                        responder.handleFailure(HttpRequest.PERMANENT_ERROR, lastError ?: "Cannot read local tile")
+                    }
+                } finally {
+                    synchronized(this) { task = null }
                 }
             }
             synchronized(this) {
-                task=work
                 if(cancelled) return
-                try { workers.execute(work) }
-                catch(full: java.util.concurrent.RejectedExecutionException) {
-                    responder.handleFailure(HttpRequest.TEMPORARY_ERROR,"Local tile request queue is full")
-                }
+                task=work
+                workers.execute(work)
+                peakQueue.accumulateAndGet(workers.queue.size.toLong(), ::maxOf)
             }
         }
-        override fun cancelRequest()=synchronized(this) {
-            cancelled=true;task?.let { it.cancel(false);workers.remove(it) };task=null
+
+        override fun cancelRequest() {
+            synchronized(this) {
+                cancelled=true
+                task?.let {
+                    canceled.incrementAndGet()
+                    it.cancel(false)
+                    workers.remove(it)
+                }
+                task=null
+            }
         }
     }
 
     /** PMTiles v3 directory layout/Hilbert ordering: https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md */
     private class Directory(val ids: LongArray,val runs: LongArray,val lengths: LongArray,val offsets: LongArray)
-    private class Archive(val file: File) {
+    class Archive internal constructor(internal val key: String, private val file: File) {
         val low: Int;val high: Int;val bounds: DoubleArray
         private val rootOffset: Long;private val rootLength: Long
         private val leafOffset: Long;private val tileOffset: Long
@@ -163,7 +203,7 @@ object LocalTiles {
             require(cursor==bytes.size)
             return Directory(ids,runs,lengths,offsets).also { synchronized(directories) { directories.put(cacheKey,it) } }
         }
-        fun tile(key: String,z: Int,x: Int,y: Int): ByteArray? {
+        fun tile(z: Int,x: Int,y: Int): ByteArray? {
             if(z !in low..high) return null
             val id=tileId(z,x,y);var offset=rootOffset;var length=rootLength
             repeat(4) {
