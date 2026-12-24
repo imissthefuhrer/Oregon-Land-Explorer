@@ -23,6 +23,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.asinh
 import kotlin.math.tan
 
@@ -118,8 +119,24 @@ class OfflineNavigationReliabilityTest {
             true, true, true, 1, 1)
         try {
             locations.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true)
+            locations.setTestProviderLocation(LocationManager.GPS_PROVIDER,Location(LocationManager.GPS_PROVIDER).apply {
+                latitude=45.108
+                longitude=-122.897
+                accuracy=8f
+                time=System.currentTimeMillis()
+                elapsedRealtimeNanos=SystemClock.elapsedRealtimeNanos()
+            })
+            context.resources.openRawResource(R.raw.snow_backup).use { input ->
+                Snow.installCompact(input,java.io.File(context.filesDir,"snodas.bin")) {}
+            }
+            context.getSharedPreferences("map-display",0).edit().putBoolean("snow",true).commit()
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 await("initial offline map") { scenario.read { it.ready && it.mapReadyMs > 0 } }
+                await("fresh GPS startup") { scenario.read {
+                    val camera=it.map!!.cameraPosition
+                    abs(camera.target!!.latitude-45.108)<.001 && abs(camera.zoom-11.0)<.01
+                } }
+                assertTrue(scenario.read { it.map!!.style!!.getLayer("snow")!=null })
                 val selection = scenario.read { activity ->
                     activity.region!!.manifest.getJSONObject("selection_test").let {
                         LatLng(it.getDouble("latitude"), it.getDouble("longitude"))

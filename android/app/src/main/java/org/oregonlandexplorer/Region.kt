@@ -9,6 +9,7 @@ import org.maplibre.geojson.FeatureCollection
 /** Continuous base coverage and independent parcel coverage are intentionally different. */
 class Region(private val context: Context) {
     val store=PackageStore(context)
+    internal val discovery:Discovery
     val packages: List<MapPackage>
     val manifest: JSONObject
     val parcelPackages: List<MapPackage>
@@ -38,6 +39,7 @@ class Region(private val context: Context) {
     init {
         store.installBundled()
         packages=store.installed()
+        discovery=Discovery(context,packages)
         previousPackageIds=packages.filter { store.hasPrevious(it.id) }.map { it.id }.toSet()
         val active=packages.filter { it.enabled }
         val vectors=active.filter { it.kind=="vector" }
@@ -178,7 +180,7 @@ class Region(private val context: Context) {
                 "water" -> addOverviewLayers(1, 3)
                 "streams" -> addOverviewLayers(3, 4)
                 "road-casing" -> addOverviewLayers(4, 5)
-                "road-labels" -> addOverviewLayers(5, overviewLayers.length())
+                "road-labels" -> addOverviewLayers(5, overviewLayers.length()-2)
             }
             if (layer.optString("source") != "outdoors") {
                 layers.put(layer)
@@ -205,7 +207,7 @@ class Region(private val context: Context) {
             val color = publicLandColor(relation)
             layers.put(JSONObject().put("id","public-land-fill-${pack.id}")
                 .put("type","fill").put("source",source).put("source-layer","parcels")
-                .put("paint",JSONObject().put("fill-color",color).put("fill-opacity",if(relation=="administrative") 0 else 0.20)))
+                .put("paint",JSONObject().put("fill-color",color).put("fill-opacity",if(relation=="administrative") 0 else 0.16)))
             layers.put(JSONObject().put("id","public-land-line-${pack.id}")
                 .put("type","line").put("source",source).put("source-layer","boundaries")
                 .put("paint",JSONObject().put("line-color",color).put("line-width",1.2)))
@@ -216,8 +218,11 @@ class Region(private val context: Context) {
             layers.put(JSONObject().put("id","parcel-fill-${pack.id}").put("type","fill").put("source",source).put("source-layer","parcels").put("minzoom",12)
                 .put("paint",JSONObject().put("fill-color","#ffb547").put("fill-opacity",0.025)))
             layers.put(JSONObject().put("id","parcel-line-${pack.id}").put("type","line").put("source",source).put("source-layer","boundaries").put("minzoom",12)
-                .put("paint",JSONObject().put("line-color","#b27a25").put("line-width",1.1)))
+                .put("paint",JSONObject().put("line-color","#956c39").put("line-opacity",0.6).put("line-width",0.85)))
         }
+        sources.put("discovery",JSONObject("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
+        val labels=JSONArray(context.resources.openRawResource(R.raw.labels).bufferedReader().use { it.readText() })
+        for(i in 0 until labels.length()) layers.put(labels.getJSONObject(i))
         return style.toString()
     }
 }

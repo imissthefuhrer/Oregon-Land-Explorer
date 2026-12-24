@@ -60,7 +60,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 "https://tiles.oregon-land-explorer.invalid/${data.key}/{z}/{x}/{y}")
             tiles.setMaxZoom(11f)
             style.addSource(org.maplibre.android.style.sources.RasterSource(data.key,tiles,256))
-            val target = style.layers.firstOrNull { it.id.startsWith("public-land-") || it.id.startsWith("parcel-") }
+            val target = if(style.layers.none { it.id.startsWith("aerial-") }) style.getLayer("road-casing")
+                else style.layers.firstOrNull { it.id.startsWith("public-land-") || it.id.startsWith("parcel-") || it.id=="park-labels" }
             style.addLayerBelow(RasterLayer("snow",data.key).withProperties(
                 rasterResampling("nearest"),rasterFadeDuration(0f)),target?.id ?: "parcel-fill")
         }
@@ -262,6 +263,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             topMargin = 4.dp
         })
+        mapFrame.addView(Button(this).apply {
+            text="Search"
+            isAllCaps=false
+            setOnClickListener { findPlace() }
+        },CoordinatorLayout.LayoutParams(-2,-2).apply {
+            gravity=Gravity.BOTTOM or Gravity.END
+            setMargins(8.dp,0,8.dp,14.dp)
+        })
+        mapView.setOnTouchListener { _,event ->
+            if(event.actionMasked==android.view.MotionEvent.ACTION_DOWN) startupUntil=0
+            false
+        }
         selectionBack = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() { clearSelection() }
         }
@@ -294,7 +307,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 viewportGeneration++
                 expectFrame()
             }
-            loaded.addOnCameraIdleListener { updateStatus();loadLegacyViewport() }
+            loaded.addOnCameraIdleListener { updateStatus();loadLegacyViewport();refreshLabels() }
             mapView.addOnDidFailLoadingMapListener { logMap("MapLibre style load failed", warning = true) }
             mapView.addOnDidFinishRenderingFrameListener { fully, _, _ ->
                 if (rendererResumed && !destroyed) {
@@ -310,7 +323,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }
                 }
             }
-            loaded.addOnMapClickListener { point -> selectParcel(point) }
+            loaded.addOnMapClickListener { point ->
+                loaded.style?.getSourceAs<GeoJsonSource>("destination")?.setGeoJson(EMPTY_SELECTION)
+                selectParcel(point)
+            }
             loaded.addOnMapLongClickListener { point ->
                 if(!snowVisible) false else {
                     val data=Snow.current
@@ -347,7 +363,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             })
             style.addLayer(LineLayer("parcel-line", "parcels").apply {
                 minZoom = LEGACY_PARCEL_ZOOM
-                setProperties(lineColor("#b27a25"), lineWidth(1.1f))
+                setProperties(lineColor("#956c39"), lineOpacity(.6f), lineWidth(.85f))
             })
             style.addSource(GeoJsonSource("selection", EMPTY_SELECTION, GeoJsonOptions().withTolerance(0f)))
             style.addLayer(FillLayer("selected-fill", "selection").withProperties(fillColor(SELECTION_COLOR), fillOpacity(0.27f)))
@@ -359,6 +375,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
             style.addSource(GeoJsonSource("selection-tap", EMPTY_SELECTION))
             style.addLayer(CircleLayer("selected-point", "selection-tap").withProperties(
                 circleColor(SELECTION_COLOR), circleRadius(4f), circleStrokeColor("#514700"), circleStrokeWidth(1.5f)))
+            style.discoveryIcons()
+            style.addSource(GeoJsonSource("destination",EMPTY_SELECTION))
+            style.addLayer(CircleLayer("destination-ring","destination").withProperties(
+                circleRadius(10f),circleColor("#c73350"),circleStrokeWidth(3f),circleStrokeColor("#ffffff")))
             style.addSource(GeoJsonSource("gps", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(CircleLayer("gps-dot", "gps").withProperties(circleColor("#298cff"),circleRadius(8f),circleStrokeColor("#ffffff"),circleStrokeWidth(3f)))
             applySnow(style)
@@ -368,13 +388,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
             region = installed
             ready = true
             applyBasemap()
-            if(resetCamera) home() else if (camera != null && map?.cameraPosition != camera) {
+            if(resetCamera) initialCamera() else if (camera != null && map?.cameraPosition != camera) {
                 map?.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
             }
             fix?.let { renderLocation(it) }
             expectFrame()
             logMap("style ready")
-            updateStatus();loadLegacyViewport()
+            updateStatus();loadLegacyViewport();refreshLabels()
         }
     }
 
@@ -603,7 +623,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val m=p.manifest
             "${if(p.enabled) "Enabled" else "Disabled"}: ${m.getString("name")}\n${p.kind} · revision ${m.optInt("revision",1)} · ${"%.2f".format(p.payloadBytes/1048576.0)} MiB\nBounds W,S,E,N: ${m.getJSONArray("bbox")}\nExtracted: ${m.optString("extracted_at")}\n${m.getString("attribution")}"
         }
-        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
+        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOffline discovery: USGS GNIS and OpenStreetMap contributors (ODbL). Points are representative, not entrances or access permission.\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
     }
     private fun showBasemaps() {
         fun option(label: String, icon: Int, selected: Boolean, action: () -> Unit): Button =
@@ -714,7 +734,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             if(parcels.count { it.enabled }==16 && base && count==115870) "County offline ownership coverage ready" else "County coverage incomplete. Owner names require the matching parcel regions; an owner file alone cannot supply their boundaries."
         return listOf(marion,additionalCountySummary(packs)).filter { it.isNotBlank() }.joinToString("\n\n")
     }
-    private fun go(lat: Double,lon: Double,zoom: Double) { map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat,lon),zoom)) }
+    private fun go(lat: Double,lon: Double,zoom: Double) { startupUntil=0; map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat,lon),zoom)) }
     private fun managePackages() {
         val installed=region ?: return
         val packs=installed.packages
@@ -782,12 +802,14 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
     private fun fitOregon() {
+        startupUntil=0
         val currentMap = map?.takeIf { ready } ?: return
         clearSelection()
         currentMap.animateCamera(CameraUpdateFactory.newLatLngBounds(OregonOverview.bounds, 0.0, 0.0, 24.dp))
     }
 
     fun home() {
+        startupUntil=0
         val b=region?.manifest?.getJSONArray("bbox") ?: return
         map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng((b.getDouble(1)+b.getDouble(3))/2,(b.getDouble(0)+b.getDouble(2))/2),11.0))
     }
@@ -825,7 +847,110 @@ class MainActivity : AppCompatActivity(), LocationListener {
             else -> "Local $regionLabel · ready"
         } + detail + aerial + parcelLoadNote + (LocalTiles.lastError?.let { " · tile read failed: $it" } ?: "")
     }
+    private val labelWork=parcelWorker()
+    private val searchWork=parcelWorker()
+    private var labelRevision=0
+    private var startupUntil=0L
+    private fun initialCamera() {
+        val cached=runCatching {
+            if(locations.isProviderEnabled(LocationManager.GPS_PROVIDER))
+                locations.getLastKnownLocation(LocationManager.GPS_PROVIDER) else null
+        }.getOrNull()
+        startupUntil=SystemClock.elapsedRealtime()+10000
+        val best=listOfNotNull(fix,cached).filter(::usableGps).maxByOrNull { it.elapsedRealtimeNanos }
+        if(best!=null) {
+            fix=best
+            centerInitial(best)
+        } else map?.moveCamera(CameraUpdateFactory.newLatLngBounds(OregonOverview.bounds,0.0,0.0,24.dp))
+    }
+    private fun usableGps(l:Location)=l.provider==LocationManager.GPS_PROVIDER && l.hasAccuracy() &&
+        l.accuracy in 0f..100f && SystemClock.elapsedRealtimeNanos()-l.elapsedRealtimeNanos in 0L..120_000_000_000L
+    private fun centerInitial(l:Location) {
+        startupUntil=0
+        go(l.latitude,l.longitude,if(region?.contains(l.latitude,l.longitude)==true) 11.0 else 8.5)
+    }
+
+    private fun refreshLabels() {
+        val m=map ?: return
+        val installed=region ?: return
+        if(!ready || destroyed) return
+        val bounds=m.projection.visibleRegion.latLngBounds
+        val zoom=m.cameraPosition.zoom.toInt().coerceIn(5,14)
+        val generation=++labelRevision
+        labelWork.execute {
+            val features=installed.discovery.visible(bounds,zoom)
+            runOnUiThread {
+                if(!destroyed && ready && generation==labelRevision && installed===region)
+                    m.style?.getSourceAs<GeoJsonSource>("discovery")?.setGeoJson(features)
+            }
+        }
+    }
+
+    private fun findPlace() {
+        val installed=region ?: return
+        startupUntil=0
+        val query=EditText(this).apply { hint="Town, park, trail or landmark"; isSingleLine=true }
+        val results=ListView(this)
+        val help=TextView(this).apply {
+            text="Offline · Locations do not establish public access."
+            setPadding(8.dp,4.dp,8.dp,6.dp)
+        }
+        val body=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(14.dp,0,14.dp,0)
+            addView(query)
+            addView(help)
+            addView(results,LinearLayout.LayoutParams(-1,320.dp))
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("Search Oregon").setView(body).setNegativeButton("Cancel",null).create()
+        var revision=0
+        query.addTextChangedListener(object:android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
+            override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
+            override fun afterTextChanged(s:android.text.Editable?) {
+                val term=s.toString().trim()
+                val id=++revision
+                results.adapter=null
+                if(term.length<2) return
+                query.postDelayed({
+                    if(!dialog.isShowing || id!=revision) return@postDelayed
+                    searchWork.execute {
+                        val hits=installed.discovery.search(term)
+                        runOnUiThread {
+                            if(!dialog.isShowing || id!=revision || destroyed) return@runOnUiThread
+                            help.text=if(hits.isEmpty()) "No matches · try a shorter name" else "Offline · Check access before visiting."
+                            results.adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_list_item_1,hits.map { r ->
+                                val distance=fix?.takeIf(::usableGps)?.let {
+                                    val meters=FloatArray(1)
+                                    Location.distanceBetween(it.latitude,it.longitude,r.y,r.x,meters)
+                                    " · %.1f mi".format(meters[0]/1609.344)
+                                }.orEmpty()
+                                "${r.name}\n${r.kind} · ${r.county} County$distance"
+                            })
+                            results.setOnItemClickListener { _,_,pos,_ ->
+                                val spot=hits[pos]
+                                dialog.dismiss()
+                                clearSelection()
+                                val local=installed.contains(spot.y,spot.x)
+                                map?.style?.getSourceAs<GeoJsonSource>("destination")?.setGeoJson(spot.feature())
+                                go(spot.y,spot.x,if(!local) 8.6 else when(spot.kind) {
+                                    "Community","Forest" -> 11.0
+                                    "Park & reserve","Lake & pond" -> 13.0
+                                    else -> 15.0
+                                })
+                                Toast.makeText(this@MainActivity,spot.name+if(local) "" else " · Overview only, no detailed map installed",Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                },180)
+            }
+        })
+        dialog.show()
+        query.requestFocus()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
     private fun requestGps() {
+        startupUntil=0
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION),1)
         } else {
@@ -860,6 +985,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     override fun onLocationChanged(location: Location) {
         if (destroyed || !rendererResumed || location.latitude !in -90.0..90.0 ||
             location.longitude !in -180.0..180.0) return
+        if(ready && SystemClock.elapsedRealtime()<startupUntil && usableGps(location)) centerInitial(location)
         fix=location
         renderLocation(location)
         gpsFixCount++
@@ -908,6 +1034,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         viewportGeneration++
         parcelWork.shutdownNow()
         legacyWork.shutdownNow()
+        labelWork.shutdownNow()
+        searchWork.shutdownNow()
         mapView.onDestroy()
         region = null
         map = null

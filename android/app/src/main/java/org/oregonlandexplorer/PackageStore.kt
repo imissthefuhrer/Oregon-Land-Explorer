@@ -243,6 +243,7 @@ class PackageStore(private val context: Context) {
             west < east && south < north && west < -116.0 && north > 41.0) { "Invalid Oregon coverage bounds" }
         val hashes=m.getJSONObject("sha256")
         val files=hashes.keys().asSequence().toSet()
+        if ("discovery.sqlite" in files) require(kind=="vector")
         require(files==seen-"manifest.json" && files.all { it in ALLOWED && it!="manifest.json" }) { "Unlisted or missing payload" }
         for(name in files) {
             val expected=hashes.getString(name)
@@ -294,7 +295,7 @@ class PackageStore(private val context: Context) {
         private val LOCK=Any()
         private const val MAX_TOTAL=512L*1024*1024
         private const val MAX_AERIAL_DOWNLOAD=8L*1024*1024*1024
-        private val ALLOWED=setOf("manifest.json","basemap.pmtiles","aerial.pmtiles","parcels.geojson","parcels.pmtiles","parcels.sqlite","parcel-validation.json","source-record-hashes.json","source-metadata.json","owners.sqlite","owner-validation.json")
+        private val ALLOWED=setOf("discovery.sqlite","manifest.json","basemap.pmtiles","aerial.pmtiles","parcels.geojson","parcels.pmtiles","parcels.sqlite","parcel-validation.json","source-record-hashes.json","source-metadata.json","owners.sqlite","owner-validation.json")
         private fun limit(name: String) = when(name) {
             "aerial.pmtiles" -> MAX_AERIAL_DOWNLOAD
             "manifest.json", "owner-validation.json", "parcel-validation.json" -> 128L * 1024
