@@ -1,0 +1,23 @@
+name: Daily Oregon SNODAS
+on:
+  schedule:
+    - cron: '27 15,21 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: oregon-snodas
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/snodas.py
+          mkdir prior
+          gh release download snow-current -p oregon-v1.gz -D prior || echo "Mirror unavailable, republishing"
+          if ! cmp -s oregon-v1.gz prior/oregon-v1.gz; then
+            gh release upload snow-current oregon-v1.gz --clobber
+          fi
