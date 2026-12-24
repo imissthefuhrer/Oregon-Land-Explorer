@@ -94,10 +94,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     val file=snowFile
                     Thread {
                         Snow.message=try {
-                            Snow.refresh(file)
+                            Snow.refresh(file) { stage ->
+                                Snow.message=stage
+                                runOnUiThread { if(!isDestroyed) update() }
+                            }
                             "Latest available analysis saved"
                         } catch(e:Exception) {
-                            "Refresh failed · "+(if(Snow.current==null) "no data" else "saved data retained")
+                            Log.e("SnowRefresh",Snow.message,e)
+                            "${Snow.message} · ${Snow.failure(e)}" +
+                                (if(Snow.current==null) "" else " · saved data retained")
                         }
                         Snow.busy.set(false)
                         runOnUiThread {

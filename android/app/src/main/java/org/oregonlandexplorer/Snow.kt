@@ -28,33 +28,70 @@ class Snow(file: File) {
         @Volatile var message = ""
         val busy = java.util.concurrent.atomic.AtomicBoolean()
 
-        fun refresh(file: File) {
+        fun refresh(file: File, report: (String)->Unit) {
             val today = LocalDate.now(ZoneOffset.UTC)
             for (offset in 0L..6L) {
                 val date = today.minusDays(offset)
                 if (current?.day == date) return
+                report("Checking NOAA · $date")
                 val path = date.format(DateTimeFormatter.ofPattern("yyyy/MM_MMM",Locale.US))
-                val stamp = date.format(DateTimeFormatter.BASIC_ISO_DATE)
+                val stamp = date.toString().replace("-","")
                 val url = URL("https://noaadata.apps.nsidc.org/NOAA/G02158/masked/$path/SNODAS_$stamp.tar")
                 val conn = url.openConnection() as HttpURLConnection
                 try {
-                    conn.connectTimeout = 15000
-                    conn.readTimeout = 30000
-                    if (conn.responseCode == 404) continue
-                    require(conn.responseCode == 200)
-                    conn.inputStream.buffered(65536).use { extract(it,date,file) }
+                    conn.connectTimeout = 20000
+                    conn.readTimeout = 60000
+                    conn.useCaches = false
+                    conn.setRequestProperty("Accept-Encoding","identity")
+                    val code = conn.responseCode
+                    android.util.Log.i("SnowRefresh","$date HTTP $code ${conn.url.host} ${conn.contentLengthLong} bytes")
+                    if (code in listOf(404,410,204)) continue
+                    if (code != 200) throw IOException("NOAA HTTP $code · retry later")
+                    val counted = object: FilterInputStream(conn.inputStream) {
+                        var total=0L
+                        var next=0L
+                        override fun read(b:ByteArray,off:Int,len:Int):Int {
+                            val n=super.read(b,off,len)
+                            if(n>0) total+=n
+                            if(total>=next) {
+                                report("$date · ${total/1024} KB received")
+                                next=total+524288
+                            }
+                            return n
+                        }
+                    }
+                    counted.buffered(65536).use { extract(it,date,file,report) }
                     return
                 } finally { conn.disconnect() }
             }
-            error("No recent data")
+            throw IOException("No NOAA archive in seven days · check device date")
+        }
+
+        fun failure(e:Exception):String = when(e) {
+            is javax.net.ssl.SSLException -> "TLS failed · check clock and network"
+            is UnknownHostException -> "Cannot resolve NOAA host · check internet or DNS"
+            is SocketTimeoutException -> "NOAA timed out · retry on a stronger connection"
+            is EOFException, is java.util.zip.ZipException -> "Incomplete NOAA archive · retry download"
+            is SocketException -> "Connection interrupted · reconnect and retry"
+            is FileNotFoundException, is SyncFailedException -> "Storage error · check free space"
+            else -> e.message?.take(140) ?: e.javaClass.simpleName
         }
 
         // Sequential tar scan. Only inflate product 1036, checking gzip CRC through EOF.
-        fun extract(stream: InputStream,date: LocalDate,file: File) {
+        fun extract(stream: InputStream,date: LocalDate,file: File,report:(String)->Unit) {
             val input = DataInputStream(stream)
+            val scratch=ByteArray(32768)
+            fun discard(bytes:Int) {
+                var left=bytes
+                while(left>0) {
+                    val n=min(left,scratch.size)
+                    input.readFully(scratch,0,n)
+                    left-=n
+                }
+            }
             val header = ByteArray(512)
             val tmp = File(file.path+".part")
-            val stamp = date.format(DateTimeFormatter.BASIC_ISO_DATE)
+            val stamp = date.toString().replace("-","")
             val prefix = "us_ssmv11036tS__T0001TTNATS${stamp}05HP001."
             var checked = false
             try {
@@ -62,7 +99,7 @@ class Snow(file: File) {
                     input.readFully(header)
                     val name = String(header,0,100).substringBefore('\u0000')
                     val size = String(header,124,12).trim { it <= ' ' }.toInt(8)
-                    require(size in 1..50000000)
+                    require(size in 1..50000000) { "Invalid NOAA archive member size" }
                     if (name.startsWith(prefix)) {
                         val member = object: InputStream() {
                             var left = size
@@ -85,10 +122,10 @@ class Snow(file: File) {
                                 meta["Start hour"]=="6" && meta["Number of columns"]=="6935" &&
                                 meta["Number of rows"]=="3351" &&
                                 listOf("year","month","day").map { meta["Start $it"]!!.toInt() } ==
-                                    listOf(date.year,date.monthValue,date.dayOfMonth))
+                                    listOf(date.year,date.monthValue,date.dayOfMonth)) { "Unexpected NOAA grid or date" }
                             checked = true
                         } else {
-                            require(checked && name.endsWith(".dat.gz"))
+                            require(checked && name.endsWith(".dat.gz")) { "Missing NOAA depth header" }
                             val data = DataInputStream(gz)
                             val row = ByteArray(6935*2)
                             FileOutputStream(tmp).use { out ->
@@ -98,18 +135,19 @@ class Snow(file: File) {
                                     if(y in 780 until 780+height) out.write(row,0,width*2)
                                 }
                                 require(data.read()==-1)
+                                report("Validating and saving $date")
                                 out.fd.sync()
                             }
                             val next = Snow(tmp)
-                            require(next.mm(44.94,-123.03) >= 0)
-                            check(tmp.renameTo(file))
+                            require(next.mm(44.94,-123.03) >= 0) { "Invalid Oregon depth grid" }
+                            check(tmp.renameTo(file)) { "Cannot replace snow file · check storage" }
                             current = next
                             return
                         }
-                        require(member.left==0)
-                    } else require(input.skipBytes(size)==size)
+                        discard(member.left)
+                    } else discard(size)
                     val pad = (512-size%512)%512
-                    require(input.skipBytes(pad)==pad)
+                    discard(pad)
                 }
                 error("Missing depth")
             } finally { tmp.delete() }
