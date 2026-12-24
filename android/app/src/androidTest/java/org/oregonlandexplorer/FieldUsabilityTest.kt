@@ -52,7 +52,7 @@ class FieldUsabilityTest {
     @Test fun exploreFiveCountiesOffline() {
         assertEquals(12L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
         assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
-        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+        assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
             context.checkSelfPermission(android.Manifest.permission.INTERNET))
         assertEquals(input.resolve("installed-before.json").readText(), versions())
         val region = Region(context)

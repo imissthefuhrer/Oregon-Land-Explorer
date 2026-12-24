@@ -106,8 +106,12 @@ object LocalTiles {
                     if (!cancelled) {
                         require(uri.scheme=="https" && uri.host==HOST && path.size==4) { "Remote tile requests are disabled" }
                         require(dataRange.isNullOrEmpty()) { "Unexpected virtual tile range" }
-                        checkNotNull(archive) { "Local tile archive is no longer registered" }
-                        val body=archive.tile(path[1].toInt(),path[2].toInt(),path[3].toInt())
+                        val snow = Snow.current
+                        val body=if(snow!=null && path[0]==snow.key) {
+                            val pixels=snow.pixels(path[1].toInt(),path[2].toInt(),path[3].toInt())
+                            val bitmap=android.graphics.Bitmap.createBitmap(pixels,256,256,android.graphics.Bitmap.Config.ARGB_8888)
+                            try { java.io.ByteArrayOutputStream().apply { check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,this)) }.toByteArray() } finally { bitmap.recycle() }
+                        } else checkNotNull(archive).tile(path[1].toInt(),path[2].toInt(),path[3].toInt())
                         if (!cancelled) {
                             if (body == null) missing.incrementAndGet() else served.incrementAndGet()
                             responder.onResponse(if(body==null) 404 else 200,null,null,

@@ -13,7 +13,7 @@ class ClackamasOwnershipTest {
         val input = File(context.filesDir, "acceptance")
         val store = PackageStore(context)
         assertEquals(17L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
-        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+        assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
             context.checkSelfPermission(android.Manifest.permission.INTERNET))
         File(input, "Clackamas-and-Oregon-Public-Lands.zip").inputStream().use {
             assertTrue(store.importDownload(it) >= 2)

@@ -59,7 +59,7 @@ class CountyPerformanceTest {
         device.executeShellCommand("cmd connectivity airplane-mode enable")
         device.executeShellCommand("svc wifi disable");device.executeShellCommand("svc data disable")
         assertEquals("1",device.executeShellCommand("settings get global airplane_mode_on").trim())
-        assertEquals(PackageManager.PERMISSION_DENIED,context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED,context.checkSelfPermission(Manifest.permission.INTERNET))
         val store=PackageStore(context);store.installBundled()
         val files=assets.list("county-packs")!!.filter { it.endsWith(".olepack") }.sorted()
         assertTrue("Full county fixtures missing",files.size>2)

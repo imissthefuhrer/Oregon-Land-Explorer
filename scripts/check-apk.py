@@ -1,4 +1,4 @@
-"""Verify built APK contains the exact audited region and no internet permission."""
+"""Verify built APK contains the exact audited region and snow refresh permission."""
 import hashlib
 import json
 import os
@@ -24,9 +24,9 @@ with zipfile.ZipFile(apk) as archive:
 sdk=Path(os.environ['ANDROID_HOME'])
 aapt=sorted((sdk/'build-tools').glob('*/aapt'))[-1]
 permissions=subprocess.check_output([str(aapt),'dump','permissions',str(apk)],text=True)
-assert 'android.permission.INTERNET' not in permissions, permissions
+assert 'android.permission.INTERNET' in permissions, permissions
 report={'apk_bytes':apk.stat().st_size,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),
-        'package_integrity':'PASS','internet_permission':'ABSENT','bundled_packages':packages}
+        'package_integrity':'PASS','internet_permission':'PRESENT','bundled_packages':packages}
 Path('output/apk-validation.json').write_text(json.dumps(report,indent=2))
 Path('output/SHA256SUMS.txt').write_text(report['sha256']+'  '+apk.name+'\n')
 print(json.dumps(report,indent=2))

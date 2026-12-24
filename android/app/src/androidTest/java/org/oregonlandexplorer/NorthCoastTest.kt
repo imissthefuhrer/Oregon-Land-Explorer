@@ -114,6 +114,6 @@ class NorthCoastTest {
 
     private fun checkOffline() {
         assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
-        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(android.Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(android.Manifest.permission.INTERNET))
     }
 }

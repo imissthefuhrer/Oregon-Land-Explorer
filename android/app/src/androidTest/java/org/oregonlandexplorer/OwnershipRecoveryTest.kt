@@ -27,7 +27,7 @@ class OwnershipRecoveryTest {
 
     @Test fun importAndInspectOffline() {
         assertEquals(17L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
-        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+        assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
             context.checkSelfPermission(android.Manifest.permission.INTERNET))
         val baseline = org.json.JSONObject(File(input, "baseline.json").readText())
         val maps = installedMaps()

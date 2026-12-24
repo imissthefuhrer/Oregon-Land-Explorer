@@ -21,7 +21,7 @@ class OwnerLookupBenchmarkTest {
         val assets=inst.context.assets;val device=UiDevice.getInstance(inst)
         device.executeShellCommand("cmd connectivity airplane-mode enable")
         device.executeShellCommand("svc wifi disable");device.executeShellCommand("svc data disable")
-        assertEquals(PackageManager.PERMISSION_DENIED,context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED,context.checkSelfPermission(Manifest.permission.INTERNET))
         val store=PackageStore(context);store.installBundled()
         for(name in assets.list("county-packs")!!.filter { it.endsWith(".olepack") }.sorted()) store.importPackage(assets.open("county-packs/$name"))
         for(pack in store.installed()) if(pack.kind in listOf("parcels","legacy")) store.setEnabled(pack.id,pack.id.startsWith("marion-"))

@@ -93,7 +93,7 @@ class OregonExpansionTest {
 
     private fun checkOffline() {
         assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
-        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(Manifest.permission.INTERNET))
     }
 
     private fun ready(scenario: ActivityScenario<MainActivity>, condition: (MainActivity) -> Boolean = { true }) {

@@ -83,7 +83,7 @@ class OwnerWorkflowTest {
         device.executeShellCommand("cmd connectivity airplane-mode enable")
         device.executeShellCommand("svc wifi disable");device.executeShellCommand("svc data disable")
         assertEquals("1",device.executeShellCommand("settings get global airplane_mode_on").trim())
-        assertEquals(PackageManager.PERMISSION_DENIED,context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED,context.checkSelfPermission(Manifest.permission.INTERNET))
         val store=PackageStore(context)
         val prefs=context.getSharedPreferences("owner-upgrade-test",0)
         assertTrue("APK update lost settings",prefs.getBoolean("sentinel",false))

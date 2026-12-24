@@ -66,6 +66,6 @@ class LocalTilesTest {
         assertEquals(0,LocalTiles.pendingRequests())
         java.lang.ref.Reference.reachabilityFence(archives)
         assertTrue(LocalTiles.cacheBytes()<=8*1024*1024)
-        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,context.checkSelfPermission(android.Manifest.permission.INTERNET))
+        assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,context.checkSelfPermission(android.Manifest.permission.INTERNET))
     }
 }

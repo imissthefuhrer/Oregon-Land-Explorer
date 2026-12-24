@@ -32,7 +32,7 @@ class CountyExpansionTest {
 
     @Test fun inspectOffline() {
         assertEquals(16L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
-        assertEquals(android.content.pm.PackageManager.PERMISSION_DENIED,
+        assertEquals(android.content.pm.PackageManager.PERMISSION_GRANTED,
             context.checkSelfPermission(android.Manifest.permission.INTERNET))
         val region = Region(context)
         val files = input.listFiles { file -> file.name.endsWith(".points.json") }!!.sortedBy { it.name }

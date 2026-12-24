@@ -29,7 +29,7 @@ class MapNavigationTest {
     @Test fun fitOregonCoastParcelsAndGpsOffline() {
         assertTrue(context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode >= 14L)
         assertEquals("1", device.executeShellCommand("settings get global airplane_mode_on").trim())
-        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(Manifest.permission.INTERNET))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "Renderer ready") { it.ready && it.mapReadyMs > 0 }
             lateinit var region: Region

@@ -43,6 +43,106 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
 class MainActivity : AppCompatActivity(), LocationListener {
+    private val snowFile by lazy { java.io.File(filesDir,"snodas.bin") }
+    private var snowVisible = false
+    private var opacity = 52
+    private fun applySnow(style: Style) {
+        val data = Snow.current
+        val previous = style.getLayerAs<RasterLayer>("snow")
+        if(previous!=null && previous.sourceId != data?.key) {
+            val id = previous.sourceId
+            style.removeLayer("snow")
+            style.removeSource(id)
+        }
+        if(data==null) return
+        if(style.getLayer("snow")==null) {
+            val tiles = org.maplibre.android.style.sources.TileSet("2.1.0",
+                "https://tiles.oregon-land-explorer.invalid/${data.key}/{z}/{x}/{y}")
+            tiles.setMaxZoom(11f)
+            style.addSource(org.maplibre.android.style.sources.RasterSource(data.key,tiles,256))
+            val target = style.layers.firstOrNull { it.id.startsWith("public-land-") || it.id.startsWith("parcel-") }
+            style.addLayerBelow(RasterLayer("snow",data.key).withProperties(
+                rasterResampling("nearest"),rasterFadeDuration(0f)),target?.id ?: "parcel-fill")
+        }
+        style.getLayer("snow")?.setProperties(rasterOpacity(opacity/100f),
+            visibility(if(snowVisible) Property.VISIBLE else Property.NONE))
+    }
+
+    private fun snowOptions(options:LinearLayout) {
+        val toggle = CheckBox(this).apply {
+            text="Snow depth"
+            isChecked=snowVisible
+            setOnCheckedChangeListener { _,on ->
+                snowVisible=on
+                basemapPreferences.edit().putBoolean("snow",on).apply()
+                map?.style?.let { applySnow(it) }
+            }
+        }
+        options.addView(toggle)
+        val info=TextView(this)
+        options.addView(info)
+        fun update() {
+            info.text=listOf(Snow.current?.status() ?: "No offline snow data",Snow.message).joinToString("\n")
+        }
+        update()
+        options.addView(Button(this).apply {
+            text="Refresh snow data"
+            setOnClickListener {
+                if(Snow.busy.compareAndSet(false,true)) {
+                    Snow.message="Downloading daily SNODAS…"
+                    update()
+                    val file=snowFile
+                    Thread {
+                        Snow.message=try {
+                            Snow.refresh(file)
+                            "Latest available analysis saved"
+                        } catch(e:Exception) {
+                            "Refresh failed · "+(if(Snow.current==null) "no data" else "saved data retained")
+                        }
+                        Snow.busy.set(false)
+                        runOnUiThread {
+                            if(!isDestroyed) {
+                                update()
+                                map?.style?.let { applySnow(it) }
+                                Toast.makeText(this@MainActivity,Snow.message,Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }.start()
+                }
+            }
+        })
+        val label=TextView(this).apply { text="Opacity $opacity%" }
+        options.addView(label)
+        options.addView(SeekBar(this).apply {
+            max=75
+            progress=opacity
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar:SeekBar,v:Int,user:Boolean) {
+                    opacity=v
+                    label.text="Opacity $v%"
+                    map?.style?.getLayer("snow")?.setProperties(rasterOpacity(v/100f))
+                }
+                override fun onStartTrackingTouch(bar:SeekBar) {}
+                override fun onStopTrackingTouch(bar:SeekBar) {
+                    basemapPreferences.edit().putInt("snowOpacity",opacity).apply()
+                }
+            })
+        })
+        listOf("No snow or missing · clear","Trace – 2 in","2 – 6 in","6 – 12 in","12 – 24 in","24 – 48 in","Over 48 in").forEachIndexed { i,name ->
+            options.addView(TextView(this).apply {
+                text=name
+                compoundDrawablePadding=10.dp
+                setCompoundDrawables(GradientDrawable().apply {
+                    setColor(Snow.colors[i])
+                    setStroke(1.dp,Color.GRAY)
+                    setBounds(0,0,30.dp,16.dp)
+                },null,null,null)
+            })
+        }
+        options.addView(TextView(this).apply {
+            text="Long-press the map with snow enabled to inspect, including clear areas. NOAA SNODAS · ~1 km regional model. Trail and road conditions may differ."
+        })
+    }
     lateinit var mapView: MapView
     var map: MapLibreMap? = null
     var region: Region? = null
@@ -98,6 +198,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(Snow.current==null && snowFile.exists()) Snow.current=runCatching { Snow(snowFile) }.getOrNull()
+        snowVisible=basemapPreferences.getBoolean("snow",false)
+        opacity=basemapPreferences.getInt("snowOpacity",52)
         aerialVisible = basemapPreferences.getBoolean("aerial", false)
         LocalTiles.install()
         MapLibre.getInstance(this)
@@ -196,6 +299,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
             loaded.addOnMapClickListener { point -> selectParcel(point) }
+            loaded.addOnMapLongClickListener { point ->
+                if(!snowVisible) false else {
+                    val data=Snow.current
+                    val mm=data?.mm(point.latitude,point.longitude) ?: -9999
+                    val depth=when { mm<0 -> "No data"; mm==0 -> "No snow (0 in)"; mm<3 -> "Trace (<0.1 in)"; else -> "%.1f in".format(mm/25.4) }
+                    sheet("Modeled snow depth","$depth · %.4f, %.4f".format(point.latitude,point.longitude)+"\n"+(data?.status() ?: "Refresh in Layers")+"\nNOAA SNODAS · regional estimate, not trail or road conditions.")
+                    true
+                }
+            }
             Thread {
                 try {
                     val installed = Region(this)
@@ -237,6 +349,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 circleColor(SELECTION_COLOR), circleRadius(4f), circleStrokeColor("#514700"), circleStrokeWidth(1.5f)))
             style.addSource(GeoJsonSource("gps", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(CircleLayer("gps-dot", "gps").withProperties(circleColor("#298cff"),circleRadius(8f),circleStrokeColor("#ffffff"),circleStrokeWidth(3f)))
+            applySnow(style)
             for(name in installed.parcelLayerIds) style.getLayer(name)?.setProperties(visibility(if(parcelVisible) Property.VISIBLE else Property.NONE))
             for(name in installed.publicLandLayerIds) style.getLayer(name)?.setProperties(
                 visibility(if(publicLandVisible) Property.VISIBLE else Property.NONE))
@@ -478,7 +591,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val m=p.manifest
             "${if(p.enabled) "Enabled" else "Disabled"}: ${m.getString("name")}\n${p.kind} · revision ${m.optInt("revision",1)} · ${"%.2f".format(p.payloadBytes/1048576.0)} MiB\nBounds W,S,E,N: ${m.getJSONArray("bbox")}\nExtracted: ${m.optString("extracted_at")}\n${m.getString("attribution")}"
         }
-        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. No internet permission. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
+        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
     }
     private fun showBasemaps() {
         fun option(label: String, icon: Int, selected: Boolean, action: () -> Unit): Button =
@@ -497,7 +610,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dp, 0, 16.dp, 12.dp)
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Basemap").setView(options).create()
+        val dialog = AlertDialog.Builder(this).setTitle("Layers").setView(ScrollView(this).apply { addView(options) }).setPositiveButton("Done",null).create()
         options.addView(option("Outdoor", R.drawable.ic_basemap_outdoor, !aerialVisible) {
             chooseBasemap(false)
             dialog.dismiss()
@@ -506,6 +619,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             chooseBasemap(true)
             dialog.dismiss()
         })
+        snowOptions(options)
         dialog.show()
     }
 

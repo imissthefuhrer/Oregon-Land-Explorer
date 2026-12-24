@@ -32,6 +32,36 @@ class OfflineNavigationReliabilityTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
 
+    @Test fun snowOffline() {
+        offline()
+        val file = java.io.File(context.filesDir,"snodas.bin")
+        require(!file.exists())
+        val prefs=context.getSharedPreferences("map-display",0)
+        try {
+            java.io.DataOutputStream(file.outputStream().buffered()).use { out ->
+                out.writeLong(20810)
+                repeat(Snow.width*Snow.height) { out.writeShort(2000) }
+            }
+            prefs.edit().putBoolean("snow",true).commit()
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                await("snow style") { scenario.read { it.ready && it.map!!.style?.getLayer("snow") != null } }
+                for(z in listOf(6.0,15.0)) {
+                    scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(45.37,-121.7),z)) }
+                    await("snow pixel at $z") {
+                        val bmp=instrumentation.uiAutomation.takeScreenshot() ?: return@await false
+                        val p=bmp.getPixel(bmp.width/2,bmp.height/2)
+                        bmp.recycle()
+                        android.graphics.Color.red(p)>android.graphics.Color.green(p)+45
+                    }
+                }
+            }
+        } finally {
+            prefs.edit().remove("snow").commit()
+            file.delete()
+            Snow.current=null
+        }
+    }
+
     @Test fun requestBurstKeepsAllActiveTiles() {
         offline()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

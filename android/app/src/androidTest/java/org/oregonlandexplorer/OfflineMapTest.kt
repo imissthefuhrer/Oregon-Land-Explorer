@@ -26,7 +26,7 @@ class OfflineMapTest {
     @Test fun coldStartRendersVectorAndSelectsOriginalParcelWithoutInternetPermission() {
         val instrumentation=InstrumentationRegistry.getInstrumentation()
         val context=instrumentation.targetContext
-        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED, context.checkSelfPermission(Manifest.permission.INTERNET))
         val device=UiDevice.getInstance(instrumentation)
         device.executeShellCommand("mkdir -p /sdcard/Download/ole-evidence")
         // UTP can restore networking while preparing/installing APKs. Disable it HERE,

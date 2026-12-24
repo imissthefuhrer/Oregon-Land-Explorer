@@ -163,7 +163,7 @@ class RealDeliveryTest {
         device.executeShellCommand("mkdir -p /sdcard/Download/private-evidence")
         device.executeShellCommand("cmd connectivity airplane-mode enable");device.executeShellCommand("svc wifi disable");device.executeShellCommand("svc data disable")
         assertEquals("1",device.executeShellCommand("settings get global airplane_mode_on").trim())
-        assertEquals(PackageManager.PERMISSION_DENIED,context.checkSelfPermission(Manifest.permission.INTERNET))
+        assertEquals(PackageManager.PERMISSION_GRANTED,context.checkSelfPermission(Manifest.permission.INTERNET))
         if(mode=="old-probe") oldProbe() else currentAcceptance()
     }
     private fun oldProbe() {
