@@ -62,6 +62,7 @@ class Snow(file: File) {
 
         fun refresh(file: File, report: (String)->Unit):String {
             val today=LocalDate.now(ZoneOffset.UTC)
+            val previous=current?.day
             val mirrorError=try {
                 report("Downloading Oregon SNODAS · GitHub")
                 val conn=URL(MIRROR).openConnection() as javax.net.ssl.HttpsURLConnection
@@ -84,6 +85,9 @@ class Snow(file: File) {
             }
             try {
                 direct(file,report)
+                if(mirrorError!=null && previous==current?.day) {
+                    return "GitHub unavailable · saved data retained"
+                }
                 return "Latest available analysis saved"
             } catch(e:Exception) {
                 if(mirrorError==null) return "GitHub data saved · newer NOAA data unavailable"
