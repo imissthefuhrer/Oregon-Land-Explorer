@@ -98,11 +98,18 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 Snow.message=stage
                                 runOnUiThread { if(!isDestroyed) update() }
                             }
-                            "Latest available analysis saved"
                         } catch(e:Exception) {
                             Log.e("SnowRefresh",Snow.message,e)
-                            "${Snow.message} · ${Snow.failure(e)}" +
-                                (if(Snow.current==null) "" else " · saved data retained")
+                            val backup=Snow.current==null && runCatching {
+                                resources.openRawResource(R.raw.snow_backup).use {
+                                    Snow.installCompact(it,file) {}
+                                }
+                            }.isSuccess
+                            Snow.failure(e) + when {
+                                backup -> " · using bundled snapshot, retry online"
+                                Snow.current!=null -> " · saved data retained"
+                                else -> " · no data"
+                            }
                         }
                         Snow.busy.set(false)
                         runOnUiThread {

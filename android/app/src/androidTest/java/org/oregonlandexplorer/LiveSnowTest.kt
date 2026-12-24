@@ -5,6 +5,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.*
 import java.io.File
+import java.net.*
 import org.junit.Test
 import org.junit.Assert.*
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -15,16 +16,6 @@ class LiveSnowTest {
     private val device=UiDevice.getInstance(inst)
     private val file=File(inst.targetContext.filesDir,"snodas.bin")
 
-    @Test fun baseline() {
-        // Call the installed v0.12.0 downloader without its UI exception handler.
-        try {
-            Snow.Companion.javaClass.getMethod("refresh",File::class.java).invoke(Snow.Companion,file)
-            android.util.Log.i("SnowRefresh","Baseline saved ${file.length()}")
-        } catch(e:Exception) {
-            android.util.Log.e("SnowRefresh","Baseline failure",e.cause ?: e)
-        }
-    }
-
     private fun click(label:String) {
         val button=device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile(label,2))),20000)
         checkNotNull(button) { "Missing $label" }.click()
@@ -32,6 +23,15 @@ class LiveSnowTest {
 
     @Test fun download() {
         assertFalse(file.exists())
+        val original=ProxySelector.getDefault()
+        ProxySelector.setDefault(object:ProxySelector() {
+            override fun select(uri:URI):List<Proxy> {
+                if(uri.host=="noaadata.apps.nsidc.org") throw UnknownHostException(uri.host)
+                return listOf(Proxy.NO_PROXY)
+            }
+            override fun connectFailed(uri:URI,address:SocketAddress,error:java.io.IOException) {}
+        })
+        try {
         ActivityScenario.launch(MainActivity::class.java).use {
             click("Layers")
             click("Snow depth")
@@ -41,10 +41,12 @@ class LiveSnowTest {
                 SystemClock.sleep(500)
             } while((Snow.busy.get() || Snow.message.isEmpty()) && SystemClock.elapsedRealtime()<end)
             assertTrue(Snow.message,file.exists())
+            assertTrue(Snow.message,Snow.message.startsWith("Oregon SNODAS · GitHub"))
             val grid=Snow(file)
             android.util.Log.i("SnowRefresh","Saved ${grid.day} Hood ${grid.mm(45.37,-121.7)} mm")
             assertTrue(grid.mm(45.37,-121.7)>0)
         }
+        } finally { ProxySelector.setDefault(original) }
     }
 
     @Test fun offline() {

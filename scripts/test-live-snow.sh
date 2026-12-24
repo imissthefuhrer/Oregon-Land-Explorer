@@ -16,8 +16,6 @@ run_test() {
   adb logcat -d -s SnowRefresh AndroidRuntime
   grep -q 'OK (1 test)' output/live.txt
 }
-run_test baseline
-adb shell run-as "$pkg" rm -f files/snodas.bin
 adb install -r output/delivery/*.apk
 inventory | cmp output/before
 run_test download

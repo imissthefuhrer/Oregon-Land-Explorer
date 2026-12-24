@@ -28,7 +28,71 @@ class Snow(file: File) {
         @Volatile var message = ""
         val busy = java.util.concurrent.atomic.AtomicBoolean()
 
-        fun refresh(file: File, report: (String)->Unit) {
+        private const val MIRROR = "https://github.com/imissthefuhrer/Oregon-Land-Explorer/releases/download/snow-current/oregon-v1.gz"
+
+        fun installCompact(source:InputStream,file:File,report:(String)->Unit) {
+            val tmp=File(file.path+".part")
+            val size=8+width*height*2
+            try {
+                GZIPInputStream(source,32768).use { gz ->
+                    FileOutputStream(tmp).use { out ->
+                        val buffer=ByteArray(32768)
+                        var total=0
+                        while(true) {
+                            val n=gz.read(buffer)
+                            if(n<0) break
+                            total+=n
+                            require(total<=size) { "Oversized snow file" }
+                            out.write(buffer,0,n)
+                            if(total%131072<n) report("Unpacking Oregon · ${total*100/size}%")
+                        }
+                        require(total==size) { "Incomplete Oregon grid" }
+                        out.fd.sync()
+                    }
+                }
+                val grid=Snow(tmp)
+                require(grid.day<=LocalDate.now(ZoneOffset.UTC) && grid.mm(44.94,-123.03)>=0) {
+                    "Check device date or snow file"
+                }
+                if(current?.day?.let { it>=grid.day }==true) return
+                check(tmp.renameTo(file)) { "Check available storage" }
+                current=grid
+            } finally { tmp.delete() }
+        }
+
+        fun refresh(file: File, report: (String)->Unit):String {
+            val today=LocalDate.now(ZoneOffset.UTC)
+            val mirrorError=try {
+                report("Downloading Oregon SNODAS · GitHub")
+                val conn=URL(MIRROR).openConnection() as javax.net.ssl.HttpsURLConnection
+                try {
+                    conn.instanceFollowRedirects=true
+                    conn.connectTimeout=15000
+                    conn.readTimeout=30000
+                    conn.useCaches=false
+                    conn.setRequestProperty("Accept-Encoding","identity")
+                    val code=conn.responseCode
+                    if(code!=200) throw IOException("HTTP $code")
+                    conn.inputStream.buffered().use { installCompact(it,file,report) }
+                    android.util.Log.i("SnowRefresh","GitHub $code ${conn.url.host} saved ${current?.day}")
+                } finally { conn.disconnect() }
+                if(current?.day==today) return "Oregon SNODAS · GitHub"
+                null
+            } catch(e:Exception) {
+                android.util.Log.w("SnowRefresh","GitHub unavailable",e)
+                failure(e)
+            }
+            try {
+                direct(file,report)
+                return "Latest available analysis saved"
+            } catch(e:Exception) {
+                if(mirrorError==null) return "GitHub data saved · newer NOAA data unavailable"
+                throw IOException("GitHub: $mirrorError · NSIDC: ${failure(e)}",e)
+            }
+        }
+
+        private fun direct(file: File, report: (String)->Unit) {
+
             val today = LocalDate.now(ZoneOffset.UTC)
             for (offset in 0L..6L) {
                 val date = today.minusDays(offset)
@@ -69,8 +133,8 @@ class Snow(file: File) {
 
         fun failure(e:Exception):String = when(e) {
             is javax.net.ssl.SSLException -> "TLS failed · check clock and network"
-            is UnknownHostException -> "Cannot resolve NOAA host · check internet or DNS"
-            is SocketTimeoutException -> "NOAA timed out · retry on a stronger connection"
+            is UnknownHostException -> "Cannot resolve host · check internet or DNS"
+            is SocketTimeoutException -> "Download timed out · retry on a stronger connection"
             is EOFException, is java.util.zip.ZipException -> "Incomplete NOAA archive · retry download"
             is SocketException -> "Connection interrupted · reconnect and retry"
             is FileNotFoundException, is SyncFailedException -> "Storage error · check free space"
