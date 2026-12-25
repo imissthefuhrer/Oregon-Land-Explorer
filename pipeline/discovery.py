@@ -105,6 +105,9 @@ CREATE VIRTUAL TABLE words USING fts4(tokens);
 db.executemany('insert into spots values(?,?,?,?,?,?,?,?)',sorted(rows.values(),key=lambda r:r[5]))
 db.execute("insert into words(docid,tokens) select rowid,key||' '||aliases from spots")
 db.execute("insert into words(words) values('optimize')")
+db.executescript('''UPDATE spots SET z=10 WHERE kind='River & stream' AND key LIKE '% river' AND z=14;
+UPDATE spots SET z=8 WHERE kind='Summit' AND key LIKE 'mount %' AND z>8;
+UPDATE spots SET z=10 WHERE kind='Lake & pond' AND (key LIKE '% lake' OR key LIKE '% reservoir') AND z>10;''')
 db.commit()
 db.execute('vacuum')
 print(len(rows))

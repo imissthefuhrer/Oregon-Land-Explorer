@@ -235,6 +235,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         mapView.onCreate(savedInstanceState)
         val mapFrame = CoordinatorLayout(this)
         mapFrame.addView(mapView, CoordinatorLayout.LayoutParams(-1, -1))
+        labels=DiscoveryLabels(this)
+        mapFrame.addView(labels,CoordinatorLayout.LayoutParams(-1,-1))
         mapFrame.addView(Button(this).apply {
             text = "Legend"
             isAllCaps = false
@@ -296,6 +298,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         setContentView(root)
         mapView.getMapAsync { loaded ->
             map = loaded
+            labels.map=loaded
+            loaded.addOnCameraMoveListener { labels.postInvalidateOnAnimation() }
             loaded.uiSettings.isLogoEnabled = false
             loaded.uiSettings.isAttributionEnabled = false // Full source attribution lives in the Info sheet.
             // The camera can overzoom both imagery and parcel tiles.
@@ -324,6 +328,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             }
             loaded.addOnMapClickListener { point ->
+                labels.selected=null
                 loaded.style?.getSourceAs<GeoJsonSource>("destination")?.setGeoJson(EMPTY_SELECTION)
                 selectParcel(point)
             }
@@ -375,7 +380,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             style.addSource(GeoJsonSource("selection-tap", EMPTY_SELECTION))
             style.addLayer(CircleLayer("selected-point", "selection-tap").withProperties(
                 circleColor(SELECTION_COLOR), circleRadius(4f), circleStrokeColor("#514700"), circleStrokeWidth(1.5f)))
-            style.discoveryIcons()
+            labels.selected=null
             style.addSource(GeoJsonSource("destination",EMPTY_SELECTION))
             style.addLayer(CircleLayer("destination-ring","destination").withProperties(
                 circleRadius(10f),circleColor("#c73350"),circleStrokeWidth(3f),circleStrokeColor("#ffffff")))
@@ -847,6 +852,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             else -> "Local $regionLabel · ready"
         } + detail + aerial + parcelLoadNote + (LocalTiles.lastError?.let { " · tile read failed: $it" } ?: "")
     }
+    internal lateinit var labels:DiscoveryLabels
     private val labelWork=parcelWorker()
     private val searchWork=parcelWorker()
     private var labelRevision=0
@@ -881,7 +887,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val features=installed.discovery.visible(bounds,zoom)
             runOnUiThread {
                 if(!destroyed && ready && generation==labelRevision && installed===region)
-                    m.style?.getSourceAs<GeoJsonSource>("discovery")?.setGeoJson(features)
+                    labels.rows=features
             }
         }
     }
@@ -933,6 +939,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                                 clearSelection()
                                 val local=installed.contains(spot.y,spot.x)
                                 map?.style?.getSourceAs<GeoJsonSource>("destination")?.setGeoJson(spot.feature())
+                                labels.selected=spot
                                 go(spot.y,spot.x,if(!local) 8.6 else when(spot.kind) {
                                     "Community","Forest" -> 11.0
                                     "Park & reserve","Lake & pond" -> 13.0
@@ -978,6 +985,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private fun renderLocation(location: Location) {
         if (!ready || !rendererResumed) return
         map?.style?.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(location.longitude,location.latitude)))
+        labels.gps=LatLng(location.latitude,location.longitude)
         locationStatus.text="GPS ±${location.accuracy.toInt()} m" + if(region?.contains(location.latitude,location.longitude)==true) "" else " · location outside detailed map coverage"
         if(recenterOnFix) recenter(location)
     }
@@ -1028,6 +1036,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     override fun onStop() { if(networkRegistered) { connectivity.unregisterNetworkCallback(networkCallback); networkRegistered=false }; mapView.onStop(); super.onStop() }
 
     override fun onDestroy() {
+        labels.map=null
         destroyed=true
         mapView.removeCallbacks(checkRender)
         parcelGeneration++

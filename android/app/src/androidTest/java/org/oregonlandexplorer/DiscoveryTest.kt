@@ -44,10 +44,10 @@ class DiscoveryTest {
                 File(context.filesDir,"$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
                 bmp.recycle()
                 if(updated) scenario.onActivity {
-                    val rect=RectF(0f,0f,it.mapView.width.toFloat(),it.mapView.height.toFloat())
-                    val hits=it.map!!.queryRenderedFeatures(rect,"oregon-city-labels","park-labels","place-labels")
-                    android.util.Log.i("Discovery","$name: "+hits.map { f->f.getStringProperty("name") }.take(12))
-                    if(name=="salem") assertTrue(hits.any { f->f.getStringProperty("name")=="Salem" })
+                    val hits=it.labels.displayed
+                    android.util.Log.i("Discovery","$name: "+hits.take(12))
+                    if(name=="salem") assertTrue("Salem" in hits)
+                    if(name=="falls") assertTrue(hits.any { n -> "Falls" in n })
                 }
             }
         }

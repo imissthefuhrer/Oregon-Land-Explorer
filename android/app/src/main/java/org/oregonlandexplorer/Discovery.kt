@@ -10,8 +10,8 @@ internal data class Spot(val name:String,val kind:String,val county:String,val x
                          val rank:Int,val key:String,val aliases:String) {
     fun feature()=Feature.fromGeometry(Point.fromLngLat(x,y)).apply {
         addStringProperty("name",name)
-        addNumberProperty("rank",rank)
-        addStringProperty("symbol",when(kind){
+    }
+    val symbol get()=when(kind){
             "Community" -> "town"
             "Lake & pond","River & stream","Waterfall" -> "water"
             "Camping" -> "tent"
@@ -20,8 +20,7 @@ internal data class Spot(val name:String,val kind:String,val county:String,val x
             "Trail","Trailhead" -> "walk"
             "Forest","Park & reserve","Day use" -> "tree"
             else -> "town"
-        })
-    }
+        }
 }
 
 // Each query owns its read-only connection. No cursor or SQLite page cache survives the work item.
@@ -55,13 +54,13 @@ internal class Discovery(context:Context,packages:List<MapPackage>) {
         }.getOrElse { android.util.Log.e("Discovery","Index read failed",it); emptyList() }
     }
 
-    fun visible(bounds:LatLngBounds,zoom:Int):FeatureCollection {
+    fun visible(bounds:LatLngBounds,zoom:Int):List<Spot> {
         val dy=bounds.latitudeSpan*.15
         val dx=bounds.longitudeSpan*.15
         val rows=query("WHERE z<=? AND y BETWEEN ? AND ? AND x BETWEEN ? AND ? ORDER BY z LIMIT 500",
             zoom.toString(),(bounds.latitudeSouth-dy).toString(),(bounds.latitudeNorth+dy).toString(),
             (bounds.longitudeWest-dx).toString(),(bounds.longitudeEast+dx).toString())
-        return FeatureCollection.fromFeatures(rows.distinctBy { it.key to it.kind }.take(500).map { it.feature() })
+        return rows.distinctBy { it.key to it.kind }.sortedBy { it.rank }.take(500)
     }
 
     // One insertion, deletion, substitution or swapped pair in a word.

@@ -220,9 +220,6 @@ class Region(private val context: Context) {
             layers.put(JSONObject().put("id","parcel-line-${pack.id}").put("type","line").put("source",source).put("source-layer","boundaries").put("minzoom",12)
                 .put("paint",JSONObject().put("line-color","#956c39").put("line-opacity",0.6).put("line-width",0.85)))
         }
-        sources.put("discovery",JSONObject("""{"type":"geojson","data":{"type":"FeatureCollection","features":[]}}"""))
-        val labels=JSONArray(context.resources.openRawResource(R.raw.labels).bufferedReader().use { it.readText() })
-        for(i in 0 until labels.length()) layers.put(labels.getJSONObject(i))
         return style.toString()
     }
 }
