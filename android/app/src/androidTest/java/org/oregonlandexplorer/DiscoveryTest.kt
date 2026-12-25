@@ -58,6 +58,7 @@ class DiscoveryTest {
                     if(name=="scio") assertEquals("Linn",county)
                     if(name=="corvallis") assertEquals("Benton",county)
                     if(name=="detail") assertTrue("Ziebart Reservoir" in hits)
+                    if(name=="champoeg") assertTrue("Champoeg State Heritage Area" in hits)
                     if(name=="falls") assertTrue(hits.any { n -> "Falls" in n })
                 }
             }

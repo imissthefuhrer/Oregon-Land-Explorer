@@ -160,10 +160,10 @@ class Region(private val context: Context) {
         val partial=local.none { it.contains(bounds.latitudeNorth,bounds.longitudeEast) &&
             it.contains(bounds.latitudeSouth,bounds.longitudeWest) }
         return when {
-            local.isEmpty() -> "No detail at center"
+            local.isEmpty() -> "Outside local bounds"
             count>1 -> "$count outdoor maps overlap view"
             partial -> "Partial outdoor coverage"
-            else -> "Local outdoor map"
+            else -> "Outdoor coverage"
         }
     }
     fun contains(latitude: Double,longitude: Double)=bases.any { it.contains(latitude,longitude) }

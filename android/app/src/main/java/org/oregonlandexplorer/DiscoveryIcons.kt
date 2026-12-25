@@ -82,7 +82,7 @@ internal class DiscoveryLabels(context:android.content.Context):android.view.Vie
             val x=p.x.coerceIn(half,width-half)
             val h=size*1.12f*lines.size+5*d
             val box=RectF(x-half,p.y-radius-2*d,x+half,p.y+radius+h)
-            fun free()=box.top>52*d && box.bottom<height && boxes.none { RectF.intersects(it,box) }
+            fun free()=box.top>52*d && box.bottom<height && (box.right<width-104*d || box.bottom<height-65*d) && boxes.none { RectF.intersects(it,box) }
             var top=p.y+radius+size
             if(!free()) {
                 box.offset(0f,-h+2*d)

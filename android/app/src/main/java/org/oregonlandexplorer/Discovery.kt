@@ -79,7 +79,7 @@ internal class Discovery(context:Context,packages:List<MapPackage>) {
             (if(zoom<8) zoom else maxOf(zoom,11)).toString(),(bounds.latitudeSouth-dy).toString(),(bounds.latitudeNorth+dy).toString(),
             (bounds.longitudeWest-dx).toString(),(bounds.longitudeEast+dx).toString())
         return rows.filter { it.displayZoom<=zoom }.sortedWith(compareBy<Spot>(
-            { when { it.kind=="Community" && it.rank<=10 -> 0; it.recreation -> 1; it.kind=="Community" -> 2; else -> 3 } },
+            { when { it.kind=="Community" && it.rank<=8 -> 0; it.hint=="oprd" || it.hint=="odfw" -> 1; it.kind=="Community" -> 2; it.recreation -> 3; else -> 4 } },
             { it.displayZoom },{ it.rank })).distinctBy { it.key to it.kind }.take(500)
     }
 
