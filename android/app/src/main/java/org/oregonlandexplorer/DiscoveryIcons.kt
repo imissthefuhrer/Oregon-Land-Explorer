@@ -61,17 +61,18 @@ internal class DiscoveryLabels(context:android.content.Context):android.view.Vie
             boxes.add(RectF(p.x-14*d,p.y-14*d,p.x+14*d,p.y+14*d))
         }
         fun place(r:Spot,chosen:Boolean) {
-            if(!chosen && (r.rank>maxOf(5f,z) || r.name==selected?.name)) return
+            if(!chosen && (r.displayZoom>maxOf(5f,z) || r.name==selected?.name)) return
             val p=projection.toScreenLocation(LatLng(r.y,r.x))
             if(p.x<0 || p.x>width || p.y<0 || p.y>height) return
             val symbol=r.symbol
-            val town=symbol=="town"
+            val town=r.kind=="Community"
+            val quiet=r.neutral && !chosen
             val major=town && r.rank<=7
-            val size=(when { chosen -> 14f; major -> 14f; town -> 11.7f; else -> 10.7f }+
+            val size=if(quiet) (10f+(z-10).coerceIn(0f,6f)*.25f)*d else (when { chosen -> 14f; major -> 14f; town -> 11.7f; else -> 10.7f }+
                 (z-6).coerceIn(-1f,10f)*(if(major) .68f else .41f))*d
             pen.textSize=size
-            pen.typeface=if(town || chosen) Typeface.DEFAULT_BOLD else Typeface.create("sans-serif-medium",Typeface.NORMAL)
-            val radius=(if(chosen) 12 else if(town) 4 else 9)*d
+            pen.typeface=if(quiet) Typeface.DEFAULT else if(town || chosen) Typeface.DEFAULT_BOLD else Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            val radius=(if(chosen) 12 else if(quiet) 0 else if(town) 4 else 9)*d
             val lines=if(pen.measureText(r.name)>125*d && r.name.contains(' ')) {
                 val mid=r.name.indices.filter { r.name[it]==' ' }.minBy { kotlin.math.abs(it-r.name.length/2) }
                 listOf(r.name.take(mid),r.name.drop(mid+1))
@@ -90,17 +91,18 @@ internal class DiscoveryLabels(context:android.content.Context):android.view.Vie
             }
             boxes.add(box)
             displayed.add(r.name)
-            if(!chosen) canvas.drawBitmap(symbols.getValue(symbol),null,RectF(p.x-radius,p.y-radius,p.x+radius,p.y+radius),null)
+            if(!chosen && !quiet) canvas.drawBitmap(symbols.getValue(symbol),null,RectF(p.x-radius,p.y-radius,p.x+radius,p.y+radius),null)
             val color=when {
                 chosen -> 0xff91203b
                 town -> 0xff182f40
+                quiet -> if(symbol=="water") 0xff416977 else 0xff505b52
                 symbol=="water" || symbol=="boat" -> 0xff074f7c
                 symbol=="peak" -> 0xff673c20
                 else -> 0xff124c32
             }.toInt()
             for(line in lines) {
                 pen.style=Paint.Style.STROKE
-                pen.strokeWidth=3.4f*d
+                pen.strokeWidth=(if(quiet) 2.4f else 3.4f)*d
                 pen.color=0xfffffef7.toInt()
                 canvas.drawText(line,x,top,pen)
                 pen.style=Paint.Style.FILL

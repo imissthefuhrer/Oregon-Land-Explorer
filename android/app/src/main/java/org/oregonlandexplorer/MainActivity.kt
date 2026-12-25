@@ -390,6 +390,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             for(name in installed.parcelLayerIds) style.getLayer(name)?.setProperties(visibility(if(parcelVisible) Property.VISIBLE else Property.NONE))
             for(name in installed.publicLandLayerIds) style.getLayer(name)?.setProperties(
                 visibility(if(publicLandVisible) Property.VISIBLE else Property.NONE))
+            fallbackVisible=false
             region = installed
             ready = true
             applyBasemap()
@@ -628,7 +629,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val m=p.manifest
             "${if(p.enabled) "Enabled" else "Disabled"}: ${m.getString("name")}\n${p.kind} · revision ${m.optInt("revision",1)} · ${"%.2f".format(p.payloadBytes/1048576.0)} MiB\nBounds W,S,E,N: ${m.getJSONArray("bbox")}\nExtracted: ${m.optString("extracted_at")}\n${m.getString("attribution")}"
         }
-        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOffline discovery: USGS GNIS and OpenStreetMap contributors (ODbL). Points are representative, not entrances or access permission.\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
+        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOffline discovery: USGS GNIS and OpenStreetMap contributors (ODbL). Points are representative, not entrances or access permission. Recreation symbols use Oregon State Parks visitor listings, ODFW Easy Angling guides and explicit mapped access tags. Check posted restrictions.\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
     }
     private fun showBasemaps() {
         fun option(label: String, icon: Int, selected: Boolean, action: () -> Unit): Button =
@@ -825,14 +826,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
         loadLegacyViewport()
         Toast.makeText(this, if(parcelVisible) "Parcels visible" else "Parcels hidden", Toast.LENGTH_SHORT).show()
     }
+    private var fallbackVisible=false
     private fun updateStatus() {
         if (!::status.isInitialized || !ready) return
         val online = connectivity.getNetworkCapabilities(connectivity.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
         val target=map?.cameraPosition?.target
         val bounds=map?.projection?.visibleRegion?.latLngBounds
         val installed=region ?: return
-        val regionLabel=installed.manifest.getString("name")
-        val fullyInside = bounds != null && installed.contains(bounds.latitudeNorth,bounds.longitudeEast) && installed.contains(bounds.latitudeSouth,bounds.longitudeWest)
+        val county=target?.let { installed.centerCounty(it.latitude,it.longitude) }
+        val zoom=map?.cameraPosition?.zoom ?: 0.0
         val overview = target != null && OregonOverview.contains(target.latitude, target.longitude) &&
             (map?.cameraPosition?.zoom ?: 0.0) < OregonOverview.REGIONAL_ZOOM
         val detail=if(!overview && target!=null && !installed.containsParcel(target.latitude,target.longitude)) " · parcels not installed here" else ""
@@ -843,13 +845,19 @@ class MainActivity : AppCompatActivity(), LocationListener {
             !aerialVisible -> ""
             minimumAerialZoom == null -> " · No aerial coverage at map center"
             (map?.cameraPosition?.zoom ?: 0.0) < minimumAerialZoom -> " · Zoom in for aerial imagery"
-            else -> " · Aerial"
+            else -> " · Aerial enabled"
         }
-        status.text = (if(online) "Online · " else "Offline · ") + when {
+        val fallback=target!=null && !installed.contains(target.latitude,target.longitude)
+        if(fallback!=fallbackVisible) {
+            fallbackVisible=fallback
+            for(id in listOf("water","rivers","highways")) map?.style?.getLayer("fallback-oregon-$id")
+                ?.setProperties(visibility(if(fallback) Property.VISIBLE else Property.NONE))
+        }
+        val area=if(county==null || zoom<7) "" else "$county County · "
+        status.text = (if(online) "Online · " else "Offline · ") + area + when {
             overview -> "Oregon overview"
-            target == null || !installed.contains(target.latitude,target.longitude) -> "Detailed map not installed here"
-            !fullyInside -> "Local $regionLabel · view extends beyond download"
-            else -> "Local $regionLabel · ready"
+            target==null || bounds==null -> "Map loading"
+            else -> installed.outdoorStatus(target,bounds,zoom)
         } + detail + aerial + parcelLoadNote + (LocalTiles.lastError?.let { " · tile read failed: $it" } ?: "")
     }
     internal lateinit var labels:DiscoveryLabels

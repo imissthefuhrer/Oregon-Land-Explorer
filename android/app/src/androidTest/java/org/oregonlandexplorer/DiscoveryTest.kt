@@ -20,7 +20,7 @@ class DiscoveryTest {
         fail("Timed out")
     }
     @Test fun comparison() {
-        val updated=context.packageManager.getPackageInfo(context.packageName,0).longVersionCode>=24
+        val updated=context.packageManager.getPackageInfo(context.packageName,0).longVersionCode>=25
         assertEquals("1",device.executeShellCommand("settings get global airplane_mode_on").trim())
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             waitFor {
@@ -33,20 +33,31 @@ class DiscoveryTest {
                 assertTrue(v.contains(LatLng(44.0,-124.5)) && v.contains(LatLng(44.0,-116.8)))
             }
             for((name,lat,lon,z) in listOf(
-                listOf("salem","44.95","-123.01","8.5"),
-                listOf("coast","44.64","-124.04","8"),
-                listOf("gervais","45.108","-122.897","12"),
+                listOf("stayton","44.803","-122.795","10.6"),
+                listOf("scio","44.71","-122.845","10.5"),
+                listOf("jordan","44.748","-122.736","10.5"),
+                listOf("detail","44.745376","-122.747","14.5"),
+                listOf("woodburn","45.144","-122.855","11"),
+                listOf("corvallis","44.565","-123.262","8.6"),
                 listOf("falls","44.884","-122.645","11"),
-                listOf("hood","45.37","-121.70","8.4"))) {
+                listOf("detroit","44.745","-122.145","9.7"),
+                listOf("mission","45.078","-123.049","11"),
+                listOf("champoeg","45.252","-122.876","10.5"))) {
                 scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat.toDouble(),lon.toDouble()),z.toDouble())) }
-                SystemClock.sleep(3000)
+                SystemClock.sleep(1900)
                 val bmp=inst.uiAutomation.takeScreenshot()!!
                 File(context.filesDir,"$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
                 bmp.recycle()
                 if(updated) scenario.onActivity {
                     val hits=it.labels.displayed
                     android.util.Log.i("Discovery","$name: "+hits.take(12))
-                    if(name=="salem") assertTrue("Salem" in hits)
+                    val county=it.region!!.centerCounty(lat.toDouble(),lon.toDouble())
+                    android.util.Log.i("Discovery","center $name $county")
+                    if(name in listOf("stayton","scio","jordan")) assertFalse(hits.any { n -> n.endsWith("Reservoir") })
+                    if(name=="woodburn") assertEquals("Marion",county)
+                    if(name=="scio") assertEquals("Linn",county)
+                    if(name=="corvallis") assertEquals("Benton",county)
+                    if(name=="detail") assertTrue("Ziebart Reservoir" in hits)
                     if(name=="falls") assertTrue(hits.any { n -> "Falls" in n })
                 }
             }
@@ -63,6 +74,13 @@ class DiscoveryTest {
                 val hits=installed!!.discovery.search(term)
                 android.util.Log.i("Discovery","$term -> "+hits.firstOrNull())
                 assertTrue(term,hits.isNotEmpty())
+            }
+            for(n in listOf("Alder Creek","Kinsey","Dozler","Ziebart","Hafco","Rogers Mountain Ranch")) {
+                val results=installed!!.discovery.search("$n Reservoir")
+                assertTrue(results.any { it.name=="$n Reservoir" && !it.recreation && it.displayZoom>=14 })
+            }
+            for(n in listOf("Silver Falls State Park","Willamette Mission State Park","Champoeg State Heritage Area","Detroit Lake")) {
+                assertTrue(n,installed!!.discovery.search(n).first().recreation)
             }
             device.findObject(By.text("Search")).click()
             device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000).text="Cochran Pond"

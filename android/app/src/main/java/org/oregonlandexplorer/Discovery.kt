@@ -7,7 +7,20 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.geojson.*
 
 internal data class Spot(val name:String,val kind:String,val county:String,val x:Double,val y:Double,
-                         val rank:Int,val key:String,val aliases:String) {
+                         val rank:Int,val key:String,val aliases:String,val hint:String="") {
+    val recreation get()=hint=="oprd" || hint=="odfw" || hint=="mapped"
+    val neutral get()=kind!="Community" && !recreation
+    val displayZoom get()=when {
+        hint=="restricted" -> maxOf(14,rank)
+        hint=="oprd" -> 8
+        hint=="odfw" -> 9
+        hint=="large" -> 10
+        hint=="mapped" -> if(kind=="Trail") 13 else 11
+        kind=="Lake & pond" -> 14
+        kind=="Park & reserve" -> maxOf(11,rank)
+        kind in listOf("Boat access","Camping","Trailhead","Day use","Viewpoint") -> 13
+        else -> rank
+    }
     fun feature()=Feature.fromGeometry(Point.fromLngLat(x,y)).apply {
         addStringProperty("name",name)
     }
@@ -25,6 +38,10 @@ internal data class Spot(val name:String,val kind:String,val county:String,val x
 
 // Each query owns its read-only connection. No cursor or SQLite page cache survives the work item.
 internal class Discovery(context:Context,packages:List<MapPackage>) {
+    // Hints refer only to immutable v0.13.0 row IDs. Extension records default to neutral.
+    private val hints=context.resources.openRawResource(R.raw.priorities).bufferedReader().useLines { lines ->
+        lines.associate { it.substringBefore('\t').toLong() to it.substringAfter('\t') }
+    }
     private val files=buildList {
         val base=File(context.filesDir,"discovery-0130.sqlite")
         synchronized(Discovery::class.java) {
@@ -44,10 +61,11 @@ internal class Discovery(context:Context,packages:List<MapPackage>) {
     private fun query(sql:String,vararg args:String):List<Spot> = files.flatMap { file ->
         runCatching {
             SQLiteDatabase.openDatabase(file.path,null,SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS).use { db ->
-                db.rawQuery("SELECT name,kind,county,x,y,z,key,aliases FROM spots $sql",args).use { c ->
+                db.rawQuery("SELECT name,kind,county,x,y,z,key,aliases,spots.rowid FROM spots $sql",args).use { c ->
                     buildList {
                         while(c.moveToNext()) add(Spot(c.getString(0),c.getString(1),c.getString(2),
-                            c.getDouble(3),c.getDouble(4),c.getInt(5),c.getString(6),c.getString(7)))
+                            c.getDouble(3),c.getDouble(4),c.getInt(5),c.getString(6),c.getString(7),
+                            if(file==files.first()) hints[c.getLong(8)].orEmpty() else ""))
                     }
                 }
             }
@@ -58,9 +76,11 @@ internal class Discovery(context:Context,packages:List<MapPackage>) {
         val dy=bounds.latitudeSpan*.15
         val dx=bounds.longitudeSpan*.15
         val rows=query("WHERE z<=? AND y BETWEEN ? AND ? AND x BETWEEN ? AND ? ORDER BY z LIMIT 500",
-            zoom.toString(),(bounds.latitudeSouth-dy).toString(),(bounds.latitudeNorth+dy).toString(),
+            (if(zoom<8) zoom else maxOf(zoom,11)).toString(),(bounds.latitudeSouth-dy).toString(),(bounds.latitudeNorth+dy).toString(),
             (bounds.longitudeWest-dx).toString(),(bounds.longitudeEast+dx).toString())
-        return rows.distinctBy { it.key to it.kind }.sortedBy { it.rank }.take(500)
+        return rows.filter { it.displayZoom<=zoom }.sortedWith(compareBy<Spot>(
+            { when { it.kind=="Community" && it.rank<=10 -> 0; it.recreation -> 1; it.kind=="Community" -> 2; else -> 3 } },
+            { it.displayZoom },{ it.rank })).distinctBy { it.key to it.kind }.take(500)
     }
 
     // One insertion, deletion, substitution or swapped pair in a word.

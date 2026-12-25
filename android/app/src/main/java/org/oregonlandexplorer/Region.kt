@@ -128,6 +128,44 @@ class Region(private val context: Context) {
         }
         return FeatureCollection.fromFeatures(unique.values.toList())
     }
+    // The aggregate manifest describes the default Home view, not the camera.
+    // Use the same enabled sources as style(), including overlapping rectangles.
+    private val countyShapes=run {
+        val all=JSONObject(context.assets.open("overview/counties.geojson").bufferedReader().use { it.readText() }).getJSONArray("features")
+        (0 until all.length()).mapNotNull { i ->
+            val f=all.getJSONObject(i)
+            val g=f.getJSONObject("geometry")
+            if(g.getString("type")=="Point") null else
+                OregonCounty.name(f.getJSONObject("properties").getString("fips"))?.let { name -> name to g }
+        }
+    }
+    private var lastCenter:Pair<Double,Double>?=null
+    private var centerName:String?=null
+    fun centerCounty(lat:Double,lon:Double):String? {
+        val key=lat to lon
+        if(key!=lastCenter) {
+            centerName=countyShapes.firstOrNull { ParcelDatabase.containsGeometry(it.second,lat,lon) }?.first
+            lastCenter=key
+        }
+        return centerName
+    }
+    fun outdoorStatus(point:org.maplibre.android.geometry.LatLng,bounds:org.maplibre.android.geometry.LatLngBounds,zoom:Double):String {
+        val active=bases.filter { zoom>=it.manifest.getInt("minzoom") }
+        val count=active.count {
+            val b=it.manifest.getJSONArray("bbox")
+            b.getDouble(0)<=bounds.longitudeEast && b.getDouble(2)>=bounds.longitudeWest &&
+                b.getDouble(1)<=bounds.latitudeNorth && b.getDouble(3)>=bounds.latitudeSouth
+        }
+        val local=active.filter { it.contains(point.latitude,point.longitude) }
+        val partial=local.none { it.contains(bounds.latitudeNorth,bounds.longitudeEast) &&
+            it.contains(bounds.latitudeSouth,bounds.longitudeWest) }
+        return when {
+            local.isEmpty() -> "No detail at center"
+            count>1 -> "$count outdoor maps overlap view"
+            partial -> "Partial outdoor coverage"
+            else -> "Local outdoor map"
+        }
+    }
     fun contains(latitude: Double,longitude: Double)=bases.any { it.contains(latitude,longitude) }
     fun containsParcel(latitude: Double,longitude: Double): Boolean {
         if(parcelPackages.any { it.contains(latitude,longitude) }) return true
@@ -166,7 +204,18 @@ class Region(private val context: Context) {
         style.put("layers", layers)
         val overviewLayers = overviewStyle.getJSONArray("layers")
         fun addOverviewLayers(first: Int, end: Int) {
-            for (i in first until end) layers.put(overviewLayers.getJSONObject(i))
+            for (i in first until end) {
+                val originalLayer=overviewLayers.getJSONObject(i)
+                layers.put(originalLayer)
+                if (i in 2..4) {
+                    val fallback=JSONObject(originalLayer.toString())
+                    fallback.put("id","fallback-"+originalLayer.getString("id"))
+                    fallback.put("minzoom",fallback.remove("maxzoom"))
+                    fallback.getJSONObject("paint").remove("line-opacity")
+                    fallback.put("layout",JSONObject().put("visibility","none"))
+                    layers.put(fallback)
+                }
+            }
         }
         val regionalSources = bases.mapIndexed { index, pack ->
             val id = if (index == 0) "outdoors" else "outdoors-${index - 1}"
