@@ -57,6 +57,7 @@ class DiscoveryTest {
             check(device.wait(Until.hasObject(By.textStartsWith("Modeled snow")),6000))
             snap("snow")
             device.pressBack()
+            move(45.108,-122.897,16.0)
             scenario.onActivity {
                 val p=it.region!!.manifest.getJSONObject("selection_test")
                 it.selectParcel(LatLng(p.getDouble("latitude"),p.getDouble("longitude")))
@@ -68,9 +69,9 @@ class DiscoveryTest {
             device.pressBack()
             tap("Search")
             snap("search")
-            device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000).text="Silver Falls"
-            check(device.wait(Until.hasObject(By.textStartsWith("Silver Falls State Park")),6000))
+            device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000).text="Silver Falls State"
             snap("results")
+            check(device.wait(Until.hasObject(By.textStartsWith("Silver Falls State Park")),6000))
             device.findObject(By.textStartsWith("Silver Falls State Park")).click()
             tap("Search")
             check(device.wait(Until.hasObject(By.textStartsWith("Silver Falls State Park")),5000))
