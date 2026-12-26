@@ -12,6 +12,82 @@ import org.maplibre.android.geometry.LatLng
 import java.io.File
 
 class DiscoveryTest {
+    private fun snap(name:String) {
+        SystemClock.sleep(900)
+        val bmp=inst.uiAutomation.takeScreenshot()!!
+        File(context.filesDir,"$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+        bmp.recycle()
+    }
+    @Test fun compact() {
+        context.resources.openRawResource(R.raw.snow_backup).use { Snow.installCompact(it,File(context.filesDir,"snodas.bin")) {} }
+        context.assets.open("packs/gervais-original-parcels.olepack").use { PackageStore(context).importPackage(it) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitFor {
+                var ok=false
+                scenario.onActivity { ok=it.ready && it.mapReadyMs>0 }
+                ok
+            }
+            fun tap(label:String) {
+                checkNotNull(device.wait(Until.findObject(By.text(label)),5000)) { label }.click()
+                SystemClock.sleep(400)
+            }
+            fun move(y:Double,x:Double,z:Double) {
+                scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(y,x),z)) }
+                SystemClock.sleep(1200)
+            }
+            move(45.144,-122.855,11.0)
+            snap("main")
+            device.swipe(105,300,180,285,15)
+            SystemClock.sleep(600)
+            scenario.onActivity { assertTrue(it.map!!.cameraPosition.target!!.longitude != -122.855) }
+            tap("Offline maps")
+            snap("maps")
+            tap("Map coverage")
+            snap("coverage")
+            device.pressBack()
+            tap("Layers")
+            tap("Outdoor")
+            tap("Snow depth")
+            snap("layers")
+            device.swipe(180,475,180,165,20)
+            snap("legend")
+            device.pressBack()
+            move(45.37,-121.70,11.0)
+            device.click(device.displayWidth/2,device.displayHeight/2)
+            check(device.wait(Until.hasObject(By.textStartsWith("Modeled snow")),6000))
+            snap("snow")
+            device.pressBack()
+            scenario.onActivity {
+                val p=it.region!!.manifest.getJSONObject("selection_test")
+                it.selectParcel(LatLng(p.getDouble("latitude"),p.getDouble("longitude")))
+            }
+            check(device.wait(Until.hasObject(By.text("Property details")),6000))
+            SystemClock.sleep(500)
+            device.findObject(By.desc("Collapse property details"))?.click()
+            snap("property")
+            device.pressBack()
+            tap("Search")
+            snap("search")
+            device.wait(Until.findObject(By.clazz("android.widget.EditText")),5000).text="Silver Falls"
+            check(device.wait(Until.hasObject(By.textStartsWith("Silver Falls State Park")),6000))
+            snap("results")
+            device.findObject(By.textStartsWith("Silver Falls State Park")).click()
+            tap("Search")
+            check(device.wait(Until.hasObject(By.textStartsWith("Silver Falls State Park")),5000))
+            tap("Back to map")
+            tap("Fit Oregon")
+            snap("oregon")
+        }
+    }
+    @Test fun large() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            check(device.wait(Until.hasObject(By.text("Layers")),10000))
+            SystemClock.sleep(2300)
+            snap("large")
+            device.findObject(By.text("Layers")).click()
+            snap("large-layers")
+        }
+    }
     val inst=InstrumentationRegistry.getInstrumentation()
     val context=inst.targetContext
     val device=UiDevice.getInstance(inst)

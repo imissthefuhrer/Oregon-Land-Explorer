@@ -67,13 +67,13 @@ internal class PropertySheet(
         content.removeAllViews()
     }
 
-    fun show(details: PropertyDetails, chooseBoundary: (() -> Unit)?) {
+    fun show(details: PropertyDetails, chooseBoundary: (() -> Unit)?, place:String, depth:String, age:String?, parcels:Boolean, publicLand:Boolean) {
         header.removeAllViews()
         content.removeAllViews()
         val title = when {
             details.hasParcel -> "Property details"
             details.land.isNotEmpty() -> "Public-land records"
-            else -> "Recreation information"
+            else -> "Selected location"
         }
         val headerRow = LinearLayout(activity).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -117,6 +117,11 @@ internal class PropertySheet(
             row(if (details.assessorOwners.size == 1) "Assessor owner" else "Assessor owners",
                 details.assessorOwners.joinToString("\n"))
         }
+        row("Location",place)
+        row("Modeled snow",depth)
+        if(age!=null) note("$age · NOAA regional estimate, conditions vary")
+        if(!details.hasParcel) note(if(parcels) "No parcel record at this point" else "Parcel layer off")
+        if(details.land.isEmpty()) note(if(publicLand) "No public-land record here" else "Public-land layer off")
         if (details.reportedParties.isNotEmpty()) {
             row("Reported ownership parties", details.reportedParties.joinToString("\n"))
             note("The source does not specify party roles.")

@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     private fun snowOptions(options:LinearLayout) {
         val toggle = CheckBox(this).apply {
+            minHeight=48.dp
             text="Snow depth"
             isChecked=snowVisible
             setOnCheckedChangeListener { _,on ->
@@ -80,7 +81,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         }
         options.addView(toggle)
-        val info=TextView(this)
+        val info=TextView(this).apply { setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE) }
         options.addView(info)
         fun update() {
             info.text=listOf(Snow.current?.status() ?: "No offline snow data",Snow.message).joinToString("\n")
@@ -127,6 +128,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val label=TextView(this).apply { text="Opacity $opacity%" }
         options.addView(label)
         options.addView(SeekBar(this).apply {
+            contentDescription="Snow opacity"
+            minHeight=48.dp
             max=75
             progress=opacity
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
@@ -141,7 +144,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             })
         })
-        listOf("No snow or missing · clear","Trace – 2 in","2 – 6 in","6 – 12 in","12 – 24 in","24 – 48 in","Over 48 in").forEachIndexed { i,name ->
+        listOf("Clear · zero snow or unavailable","Trace – 2 in","2 – 6 in","6 – 12 in","12 – 24 in","24 – 48 in","Over 48 in").forEachIndexed { i,name ->
             options.addView(TextView(this).apply {
                 text=name
                 compoundDrawablePadding=10.dp
@@ -153,7 +156,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             })
         }
         options.addView(TextView(this).apply {
-            text="Long-press the map with snow enabled to inspect, including clear areas. NOAA SNODAS · ~1 km regional model. Trail and road conditions may differ."
+            text="Tap anywhere to inspect snow and land, including clear areas. NOAA SNODAS · ~1 km regional model. Trail and road conditions may differ."
         })
     }
     lateinit var mapView: MapView
@@ -211,6 +214,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        searchTerm=savedInstanceState?.getString("lastQuery").orEmpty()
         if(Snow.current==null && snowFile.exists()) Snow.current=runCatching { Snow(snowFile) }.getOrNull()
         snowVisible=basemapPreferences.getBoolean("snow",false)
         opacity=basemapPreferences.getInt("snowOpacity",52)
@@ -226,53 +230,14 @@ class MainActivity : AppCompatActivity(), LocationListener {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        root.addView(TextView(this).apply {
-            text = "Oregon Land Explorer"; textSize = 22f; setTextColor(Color.WHITE); setPadding(16,12,16,8)
-        })
-        status = TextView(this).apply { text = "Checking installed map…"; setTextColor(Color.WHITE); setPadding(16,4,16,8); textSize = 14f }
-        root.addView(status)
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
         val mapFrame = CoordinatorLayout(this)
         mapFrame.addView(mapView, CoordinatorLayout.LayoutParams(-1, -1))
         labels=DiscoveryLabels(this)
         mapFrame.addView(labels,CoordinatorLayout.LayoutParams(-1,-1))
-        mapFrame.addView(Button(this).apply {
-            text = "Legend"
-            isAllCaps = false
-            minHeight = 48.dp
-            setOnClickListener { showLegend() }
-        }, CoordinatorLayout.LayoutParams(-2, -2).apply {
-            gravity = Gravity.TOP or Gravity.END
-            setMargins(8.dp, 4.dp, 8.dp, 0)
-        })
-        mapFrame.addView(Button(this).apply {
-            text = "Fit Oregon"
-            isAllCaps = false
-            minHeight = 48.dp
-            setOnClickListener { fitOregon() }
-        }, CoordinatorLayout.LayoutParams(-2, -2).apply {
-            gravity = Gravity.TOP or Gravity.START
-            setMargins(8.dp, 4.dp, 8.dp, 0)
-        })
-        layersButton = Button(this).apply {
-            text = "Layers"
-            isAllCaps = false
-            minHeight = 48.dp
-            setOnClickListener { showBasemaps() }
-        }
-        mapFrame.addView(layersButton, CoordinatorLayout.LayoutParams(-2, -2).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            topMargin = 4.dp
-        })
-        mapFrame.addView(Button(this).apply {
-            text="Search"
-            isAllCaps=false
-            setOnClickListener { findPlace() }
-        },CoordinatorLayout.LayoutParams(-2,-2).apply {
-            gravity=Gravity.BOTTOM or Gravity.END
-            setMargins(8.dp,0,8.dp,14.dp)
-        })
+        root.addView(mapFrame, LinearLayout.LayoutParams(-1,0,1f))
+        mapControls(mapFrame,root)
         mapView.setOnTouchListener { _,event ->
             if(event.actionMasked==android.view.MotionEvent.ACTION_DOWN) startupUntil=0
             false
@@ -282,19 +247,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
         onBackPressedDispatcher.addCallback(this, selectionBack)
         propertySheet = PropertySheet(this, mapFrame, ::clearSelection)
-        root.addView(mapFrame, LinearLayout.LayoutParams(-1,0,1f))
-        locationStatus = TextView(this).apply { text = "GPS off · Tap GPS to enable"; setTextColor(Color.WHITE); setPadding(16,8,16,4) }
-        root.addView(TextView(this).apply { text="© OpenStreetMap contributors · ODbL · Sources: Info"; textSize=11f; setTextColor(Color.WHITE); setPadding(12,3,12,0); setOnClickListener { showInfo() } })
-        root.addView(locationStatus)
-        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun button(label: String, action: () -> Unit) {
-            controls.addView(Button(this).apply { text=label; textSize=12f; setOnClickListener { action() } }, LinearLayout.LayoutParams(0,56.dp,1f))
-        }
-        button("GPS") { requestGps() }
-        button("Region") { showRegions() }
-        button("Parcels") { toggleParcels() }
-        button("Info") { showInfo() }
-        root.addView(controls)
         setContentView(root)
         mapView.getMapAsync { loaded ->
             map = loaded
@@ -333,7 +285,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 selectParcel(point)
             }
             loaded.addOnMapLongClickListener { point ->
-                if(!snowVisible) false else {
+                if(!snowVisible) selectParcel(point) else {
                     val data=Snow.current
                     val mm=data?.mm(point.latitude,point.longitude) ?: -9999
                     val depth=when { mm<0 -> "No data"; mm==0 -> "No snow (0 in)"; mm<3 -> "Trace (<0.1 in)"; else -> "%.1f in".format(mm/25.4) }
@@ -409,7 +361,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         if(!ready) return false
         val inspectLand = publicLandVisible && installed.publicLandPackages.any { it.contains(point.latitude,point.longitude) }
         val recreation = RecreationEvidence.nearby(point)
-        if(!parcelVisible && !inspectLand && recreation == null) return false
+
         clearSelection()
         val inspectParcels = parcelVisible
         val generation=++parcelGeneration
@@ -434,7 +386,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     when {
                         firstLandGeometry != null -> showSelection(point, firstLandGeometry, land = land, selectedLand = land.first())
                         features.isEmpty() && recreation != null -> showSelection(point, null, land = land)
-                        features.isEmpty() -> Toast.makeText(this, "No downloaded land record at this point", Toast.LENGTH_SHORT).show()
+                        features.isEmpty() -> showSelection(point,null,land=land)
                         features.size>1 -> AlertDialog.Builder(this).setTitle("Overlapping parcels")
                             .setItems(features.map { feature ->
                                 listOfNotNull(feature.field("OWNERNAME") ?: feature.field("REPORTED_OWNERNAME") ?: feature.field("TAXLOT"),
@@ -540,7 +492,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }.show()
             }
         }) else null
-        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point), RecreationEvidence.destination(point), parcelInterior), choose)
+        val grid=Snow.current
+        val depth=when(val mm=grid?.mm(point.latitude,point.longitude) ?: -9999) {
+            -9999 -> if(grid==null) "Unavailable · refresh in Layers" else "No data here"
+            0 -> "No snow (0 in)"
+            in 1..2 -> "Trace (<0.1 in)"
+            else -> "%.1f in".format(mm/25.4)
+        }
+        val place="%.4f, %.4f".format(point.latitude,point.longitude)
+        propertySheet.show(PropertyDetails(parcel, land, selectedLand, RecreationEvidence.nearby(point), RecreationEvidence.destination(point), parcelInterior), choose, place, depth, grid?.status(),parcelVisible,publicLandVisible)
         selectionBack.isEnabled = true
 
         // Keep a tap near the bottom of the screen above the expanded sheet.
@@ -631,36 +591,148 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
         sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOffline discovery: USGS GNIS and OpenStreetMap contributors (ODbL). Points are representative, not entrances or access permission. Recreation symbols use Oregon State Parks visitor listings, ODFW Easy Angling guides and explicit mapped access tags. Check posted restrictions.\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
     }
-    private fun showBasemaps() {
-        fun option(label: String, icon: Int, selected: Boolean, action: () -> Unit): Button =
-            Button(this).apply {
-                text = label
-                isAllCaps = false
-                minHeight = 56.dp
-                isSelected = selected
-                if (selected) setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
-                compoundDrawablePadding = 12.dp
-                setOnClickListener { action() }
-            }
-
-        val options = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(16.dp, 0, 16.dp, 12.dp)
+    private val pine=Color.rgb(22,59,44)
+    private var coverageText=""
+    private var searchTerm=""
+    private fun control(title:String,icon:Int=0,action:()->Unit)=androidx.appcompat.widget.AppCompatButton(this,null,androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+        text=title
+        textSize=14f
+        isAllCaps=false
+        setTextColor(pine)
+        setPadding(12.dp,0,12.dp,0)
+        minHeight=48.dp
+        minWidth=48.dp
+        gravity=Gravity.CENTER_VERTICAL or Gravity.START
+        if(icon!=0) {
+            val art=getDrawable(icon)!!.mutate()
+            art.setTint(pine)
+            art.setBounds(0,0,21.dp,21.dp)
+            setCompoundDrawablesRelative(art,null,null,null)
+            compoundDrawablePadding=8.dp
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Layers").setView(ScrollView(this).apply { addView(options) }).setPositiveButton("Done",null).create()
-        options.addView(option("Outdoor", R.drawable.ic_basemap_outdoor, !aerialVisible) {
-            chooseBasemap(false)
-            dialog.dismiss()
+        setOnClickListener { action() }
+    }
+    private fun surface(vertical:Boolean=false)=LinearLayout(this).apply {
+        orientation=if(vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        background=GradientDrawable().apply { setColor(Color.rgb(255,254,248));cornerRadius=14.dp.toFloat() }
+        elevation=4.dp.toFloat()
+        gravity=Gravity.CENTER_VERTICAL
+    }
+    private fun mapControls(frame:CoordinatorLayout,root:LinearLayout) {
+        val top=surface()
+        top.addView(control("Search",android.R.drawable.ic_menu_search) { findPlace() }.apply {
+            textSize=16f
+            contentDescription="Search Oregon"
+        },LinearLayout.LayoutParams(0,-2,1f))
+        layersButton=control("Layers",R.drawable.ic_basemap_outdoor) { showBasemaps() }
+        top.addView(layersButton)
+        frame.addView(top,CoordinatorLayout.LayoutParams(-1,-2).apply {
+            gravity=Gravity.TOP
+            setMargins(10.dp,8.dp,10.dp,0)
         })
-        options.addView(option("Aerial", R.drawable.ic_basemap_aerial, aerialVisible) {
-            chooseBasemap(true)
-            dialog.dismiss()
+        val side=surface(true)
+        val gps=control("GPS",android.R.drawable.ic_menu_mylocation) { requestGps() }
+        side.addView(gps)
+        side.addView(control("Fit Oregon"){ fitOregon() })
+        frame.addView(side,CoordinatorLayout.LayoutParams(-2,-2).apply {
+            gravity=Gravity.BOTTOM or Gravity.END
+            setMargins(0,0,10.dp,10.dp)
         })
-        snowOptions(options)
-        dialog.show()
+        locationStatus=TextView(this).apply { text="GPS off · Tap GPS to enable" }
+        locationStatus.addTextChangedListener(object:android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
+            override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
+            override fun afterTextChanged(s:android.text.Editable?) {
+                gps.text=if(s.toString().startsWith("GPS ±")) s.toString().substringBefore(" ·") else "GPS"
+                gps.contentDescription="GPS · $s"
+            }
+        })
+        val bottom=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        status=TextView(this).apply {
+            text="Loading map…";textSize=13f;setTextColor(Color.WHITE)
+            minHeight=48.dp;gravity=Gravity.CENTER_VERTICAL
+            setPadding(12.dp,4.dp,4.dp,4.dp)
+            setOnClickListener { coverage() }
+        }
+        bottom.addView(status,LinearLayout.LayoutParams(0,-2,1f))
+        bottom.addView(control("Offline maps"){ showRegions() }.apply { setTextColor(Color.WHITE) })
+        root.addView(bottom)
+        root.addView(TextView(this).apply {
+            text="© OpenStreetMap contributors · ODbL"
+            setTextColor(Color.rgb(210,231,217));textSize=12f;setPadding(12.dp,0,0,5.dp)
+        })
     }
 
+    private fun panel(title:String,build:(LinearLayout,BottomSheetDialog)->Unit) {
+        val dialog=BottomSheetDialog(this)
+        val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(18.dp,10.dp,18.dp,24.dp) }
+        val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply {
+            text=title;textSize=21f;setTypeface(typeface,android.graphics.Typeface.BOLD)
+            ViewCompat.setAccessibilityHeading(this,true)
+        },LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(control("Done"){ dialog.dismiss() }.apply {setTextColor(header.getChildAt(0).let { (it as TextView).currentTextColor })})
+        list.addView(header)
+        build(list,dialog)
+        dialog.setContentView(ScrollView(this).apply { addView(list) })
+        dialog.show()
+        dialog.behavior.state=com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+    }
+    private fun LinearLayout.heading(value:String) {
+        addView(TextView(context).apply {
+            text=value;textSize=17f;setTypeface(typeface,android.graphics.Typeface.BOLD)
+            setPadding(0,14.dp,0,6.dp)
+            ViewCompat.setAccessibilityHeading(this,true)
+        })
+    }
+    private fun LinearLayout.entry(name:String,action:()->Unit) {
+        addView(control(name,action=action).apply {
+            setTextColor(TextView(context).currentTextColor)
+            setPadding(0,4.dp,0,4.dp)
+        },LinearLayout.LayoutParams(-1,-2))
+    }
+    private fun coverage() {
+        panel("Map coverage") { list,dialog ->
+            list.heading("Map center")
+            val p=map?.cameraPosition?.target
+            list.addView(TextView(this).apply { text=coverageText+"\n"+(p?.let { "%.4f, %.4f".format(it.latitude,it.longitude) } ?: "") })
+            list.heading("Your location")
+            list.addView(TextView(this).apply { text=locationStatus.text.toString()+(fix?.let { "\n%.4f, %.4f".format(it.latitude,it.longitude) } ?: "") })
+            list.entry("County coverage"){ dialog.dismiss();showCountyCoverage() }
+            list.entry("Map legend"){ dialog.dismiss();showLegend() }
+            list.entry("Sources and app information"){ dialog.dismiss();showInfo() }
+        }
+    }
+    private fun showBasemaps() {
+        panel("Layers") { list,_ ->
+            list.heading("Basemap")
+            val group=RadioGroup(this).apply { orientation=RadioGroup.HORIZONTAL }
+            for(name in listOf("Outdoor","Aerial")) group.addView(RadioButton(this).apply {
+                text=name;minHeight=48.dp;id=View.generateViewId()
+                isChecked=aerialVisible==(name=="Aerial")
+                setOnClickListener { chooseBasemap(name=="Aerial") }
+            },RadioGroup.LayoutParams(0,-2,1f))
+            list.addView(group)
+            list.heading("Ownership")
+            list.addView(CheckBox(this).apply {
+                text="Parcel boundaries";isChecked=parcelVisible;minHeight=48.dp
+                setOnClickListener { toggleParcels() }
+            })
+            list.addView(CheckBox(this).apply {
+                text="Public land";isChecked=publicLandVisible;minHeight=48.dp
+                setOnCheckedChangeListener { _,on ->
+                    publicLandVisible=on
+                    parcelGeneration++
+                    for(name in region?.publicLandLayerIds.orEmpty()) map?.style?.getLayer(name)?.setProperties(
+                        visibility(if(on) Property.VISIBLE else Property.NONE))
+                }
+            })
+            list.entry("Map legend"){ showLegend() }
+            list.heading("Snow")
+            list.addView(TextView(this).apply { text="Tap any map location for depth and land records." })
+            snowOptions(list)
+        }
+    }
     private fun chooseBasemap(aerial: Boolean) {
         aerialVisible = aerial
         basemapPreferences.edit().putBoolean("aerial", aerial).apply()
@@ -676,31 +748,25 @@ class MainActivity : AppCompatActivity(), LocationListener {
     }
 
     private fun showRegions() {
-        val items=arrayOf("Return to downloaded basemap", "Gervais countryside", "St. Louis Ponds", "Willamette Mission State Park", "Silver Falls State Park", "Import .olepack from Downloads", "Manage installed packages", if(aerialVisible) "Use outdoor basemap" else "Show installed optional aerial", "County coverage", "Salem", "Gates", "Detroit", "Import complete county ZIP", "Enable all county maps", if(publicLandVisible) "Hide public-land shading" else "Show public-land shading")
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Offline regions").setItems(items) { _, choice ->
-            when(choice) {
-                0 -> home()
-                1 -> go(45.108,-122.897,13.0)
-                2 -> go(45.114,-122.932,15.0)
-                3 -> go(45.085,-123.045,14.0)
-                4 -> go(44.89,-122.63,13.0)
-                5 -> if(!importing) importer.launch(arrayOf("*/*"))
-                6 -> managePackages()
-                7 -> chooseBasemap(!aerialVisible)
-                8 -> showCountyCoverage()
-                9 -> go(44.942,-123.035,15.0)
-                10 -> go(44.755,-122.416,15.0)
-                11 -> go(44.735,-122.151,15.0)
-                12 -> if(!importing) importer.launch(arrayOf("*/*"))
-                13 -> reloadPackages { region?.store?.enableCountyMaps() }
-                14 -> {
-                    publicLandVisible = !publicLandVisible
-                    parcelGeneration++
-                    for(name in region?.publicLandLayerIds.orEmpty()) map?.style?.getLayer(name)?.setProperties(
-                        visibility(if(publicLandVisible) Property.VISIBLE else Property.NONE))
-                }
+        panel("Offline maps") { list,dialog ->
+            val packs=region?.packages.orEmpty()
+            list.addView(TextView(this).apply { text="${packs.count { it.enabled }} enabled of ${packs.size} · "+android.text.format.Formatter.formatFileSize(context,packs.sumOf { it.payloadBytes }) })
+            list.entry("Installed packages"){ dialog.dismiss();managePackages() }
+            list.entry("Map coverage"){ dialog.dismiss();coverage() }
+            list.entry("Import county ZIP or .olepack"){ if(!importing) { dialog.dismiss();importer.launch(arrayOf("*/*")) } }
+            list.entry("Enable all county maps"){ dialog.dismiss();reloadPackages { region?.store?.enableCountyMaps() } }
+            list.entry("Sources and app information"){ dialog.dismiss();showInfo() }
+            list.heading("Map shortcuts")
+            list.entry("Return to downloaded basemap"){ dialog.dismiss();home() }
+            list.entry("Saved destinations"){
+                dialog.dismiss()
+                val places=listOf("Gervais countryside","St. Louis Ponds","Willamette Mission State Park","Silver Falls State Park","Salem","Gates","Detroit")
+                val coords=listOf(45.108 to -122.897,45.114 to -122.932,45.085 to -123.045,44.89 to -122.63,44.942 to -123.035,44.755 to -122.416,44.735 to -122.151)
+                AlertDialog.Builder(this).setTitle("Destination shortcuts").setItems(places.toTypedArray()){ _,i ->
+                    go(coords[i].first,coords[i].second,listOf(13.0,15.0,14.0,13.0,15.0,16.0,15.0)[i])
+                }.show()
             }
-        }.show()
+        }
     }
     private fun showCountyCoverage() {
         val installed=region ?: return
@@ -714,7 +780,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
         val base=installed.packages.firstOrNull { it.id=="marion-outdoors" }
         val owners=installed.packages.filter { it.kind=="owners" }.joinToString("\n") { "${if(it.enabled) "Enabled" else "Disabled"}: ${it.manifest.getString("name")} · ${it.manifest.getInt("owner_count")} matched records · ${OwnerDatabase.dateDescription(it.manifest)}" }.ifEmpty { "Private county ownership dataset not installed" }
-        sheet("County coverage","${countySummary(installed.packages)}\n\nCounty basemap: ${if(base==null) "Missing" else if(base.enabled) "Installed, enabled" else "Installed, disabled"}\n\nOwnership information:\n$owners\n\n${lines.joinToString("\n\n")}\n\nOwnership needs the county parcel regions as well as an owner file. Missing data does not mean land has no owner. Import the complete county ZIP to install all required maps at once. Existing regions and enable/disable settings are retained; Region > Enable all county maps activates the installed county coverage.\n\nOptional: original Gervais OSIP 2024 aerial. Individual .olepack downloads remain supported.")
+        sheet("County coverage","${countySummary(installed.packages)}\n\nCounty basemap: ${if(base==null) "Missing" else if(base.enabled) "Installed, enabled" else "Installed, disabled"}\n\nOwnership information:\n$owners\n\n${lines.joinToString("\n\n")}\n\nOwnership needs the county parcel regions as well as an owner file. Missing data does not mean land has no owner. Import the complete county ZIP to install all required maps at once. Existing regions and enable/disable settings are retained; Offline maps > Enable all county maps activates the installed county coverage.\n\nOptional: original Gervais OSIP 2024 aerial. Individual .olepack downloads remain supported.")
     }
     private fun additionalCountySummary(packs: List<MapPackage>): String =
         packs.filter { it.kind=="parcels" && it.manifest.optString("county")!="41047" && it.manifest.has("county") }
@@ -745,7 +811,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val installed=region ?: return
         val packs=installed.packages
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Installed packages")
-            .setItems(packs.map { "${if(it.enabled) "✓" else "○"} ${it.manifest.getString("name")}" }.toTypedArray()) { _, index ->
+            .setItems(packs.map { "${if(it.enabled) "✓" else "○"} ${it.manifest.getString("name")} · ${android.text.format.Formatter.formatFileSize(this,it.payloadBytes)}" }.toTypedArray()) { _, index ->
                 val pack=packs[index];val actions=mutableListOf(if(pack.enabled) "Disable" else "Enable", "Show coverage")
                 if(pack.id in installed.previousPackageIds) actions.add("Restore previous version")
                 if(pack.id !in setOf("willamette-silver-outdoors","gervais-original-parcels")) actions.add("Delete downloaded package")
@@ -802,7 +868,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val summary=countySummary(store.installed())
             val hasOwners=store.installed().any { it.kind=="owners" }
             runOnUiThread { if(!destroyed) {
-                if(uris.size>1 || packageCount>1 || failures.isNotEmpty() || hasOwners) sheet("Import results","$completed of ${uris.size} files imported · $packageCount map packages installed.\n$summary\n${failures.joinToString("\n")}\nA failed complete county ZIP leaves the previous installation intact. Region > Enable all county maps activates installed regions.")
+                if(uris.size>1 || packageCount>1 || failures.isNotEmpty() || hasOwners) sheet("Import results","$completed of ${uris.size} files imported · $packageCount map packages installed.\n$summary\n${failures.joinToString("\n")}\nA failed complete county ZIP leaves the previous installation intact. Offline maps > Enable all county maps activates installed regions.")
                 else Toast.makeText(this, if (ruleUpdates > 0) "Ownership rules updated" else "Package validated and installed", Toast.LENGTH_LONG).show()
             } }
         }
@@ -854,11 +920,19 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 ?.setProperties(visibility(if(fallback) Property.VISIBLE else Property.NONE))
         }
         val area=if(county==null || zoom<7) "" else "$county County · "
-        status.text = (if(online) "Online · " else "Offline · ") + area + when {
+        coverageText = (if(online) "Online · " else "Offline · ") + area + when {
             overview -> "Oregon overview"
             target==null || bounds==null -> "Map loading"
             else -> installed.outdoorStatus(target,bounds,zoom)
         } + detail + aerial + parcelLoadNote + (LocalTiles.lastError?.let { " · tile read failed: $it" } ?: "")
+        val scope=when {
+            LocalTiles.lastError!=null -> "Tile error"
+            overview || fallback -> "Overview"
+            detail.isNotEmpty() -> "No parcels"
+            else -> "Local map"
+        }
+        status.text=(county?.takeIf { zoom>=7 } ?: "Oregon")+" · "+scope+"  ›"
+        status.contentDescription="Map coverage · $coverageText"
     }
     internal lateinit var labels:DiscoveryLabels
     private val labelWork=parcelWorker()
@@ -904,7 +978,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val installed=region ?: return
         startupUntil=0
         val query=EditText(this).apply { hint="Town, park, trail or landmark"; isSingleLine=true }
-        val results=ListView(this)
+        val results=ListView(this).apply { minimumHeight=96.dp }
         val help=TextView(this).apply {
             text="Offline · Locations do not establish public access."
             setPadding(8.dp,4.dp,8.dp,6.dp)
@@ -914,9 +988,21 @@ class MainActivity : AppCompatActivity(), LocationListener {
             setPadding(14.dp,0,14.dp,0)
             addView(query)
             addView(help)
-            addView(results,LinearLayout.LayoutParams(-1,320.dp))
+            addView(results,LinearLayout.LayoutParams(-1,0,1f))
         }
-        val dialog=AlertDialog.Builder(this).setTitle("Search Oregon").setView(body).setNegativeButton("Cancel",null).create()
+        val dialog=android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar)
+        val done=control("Back to map"){ dialog.dismiss() }
+        body.addView(done,0)
+        body.setBackgroundColor(Color.WHITE)
+        query.setTextColor(pine)
+        query.setHintTextColor(Color.DKGRAY)
+        help.setTextColor(Color.DKGRAY)
+        dialog.setContentView(body)
+        ViewCompat.setOnApplyWindowInsetsListener(body) { v,insets ->
+            val bars=insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(14.dp,bars.top,14.dp,bars.bottom)
+            insets
+        }
         var revision=0
         query.addTextChangedListener(object:android.text.TextWatcher {
             override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int) {}
@@ -924,8 +1010,14 @@ class MainActivity : AppCompatActivity(), LocationListener {
             override fun afterTextChanged(s:android.text.Editable?) {
                 val term=s.toString().trim()
                 val id=++revision
-                results.adapter=null
-                if(term.length<2) return
+                searchTerm=term
+                if(term.length<2) {
+                    results.adapter=null
+                    help.text="Enter at least two characters · offline search"
+                    return
+                }
+                help.text="Searching Oregon…"
+                results.isEnabled=false
                 query.postDelayed({
                     if(!dialog.isShowing || id!=revision) return@postDelayed
                     searchWork.execute {
@@ -933,14 +1025,24 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         runOnUiThread {
                             if(!dialog.isShowing || id!=revision || destroyed) return@runOnUiThread
                             help.text=if(hits.isEmpty()) "No matches · try a shorter name" else "Offline · Check access before visiting."
-                            results.adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_list_item_1,hits.map { r ->
+                            results.isEnabled=true
+                            results.adapter=object:ArrayAdapter<String>(dialog.context,android.R.layout.simple_list_item_1,hits.map { r ->
                                 val distance=fix?.takeIf(::usableGps)?.let {
                                     val meters=FloatArray(1)
                                     Location.distanceBetween(it.latitude,it.longitude,r.y,r.x,meters)
                                     " · %.1f mi".format(meters[0]/1609.344)
                                 }.orEmpty()
-                                "${r.name}\n${r.kind} · ${r.county} County$distance"
-                            })
+                                "${r.name}\n${r.kind} · ${r.county} County$distance"+if(installed.contains(r.y,r.x)) "" else " · Overview only"
+                            }) {
+                                override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View {
+                                    val row=super.getView(position,convertView,parent) as TextView
+                                    row.layoutParams=AbsListView.LayoutParams(-1,-2)
+                                    row.setSingleLine(false)
+                                    row.textSize=16f
+                                    row.setPadding(6.dp,12.dp,6.dp,12.dp)
+                                    return row
+                                }
+                            }
                             results.setOnItemClickListener { _,_,pos,_ ->
                                 val spot=hits[pos]
                                 dialog.dismiss()
@@ -961,6 +1063,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             }
         })
         dialog.show()
+        query.setText(searchTerm)
+        query.setSelection(query.length())
         query.requestFocus()
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
@@ -1101,6 +1205,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
         const val LEGACY_PREFETCH_MARGIN=0.10
     }
     override fun onLowMemory() { super.onLowMemory(); trimMapMemory("low memory") }
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) { outState.putString("lastQuery",searchTerm);super.onSaveInstanceState(outState); mapView.onSaveInstanceState(outState) }
     private val Int.dp get() = (this*resources.displayMetrics.density).toInt()
 }
