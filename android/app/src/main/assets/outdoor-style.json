@@ -101,7 +101,7 @@
       "source-layer": "roads",
       "minzoom": 8,
       "paint": {
-        "line-color": "#b6aa93",
+        "line-color": "#FFFDF6",
         "line-width": [
           "interpolate",
           [
@@ -231,15 +231,13 @@
             "get",
             "class"
           ],
-          "motorway",
-          "#e69748",
-          "trunk",
-          "#edb255",
-          "primary",
-          "#ffd282",
-          "secondary",
-          "#fff2bf",
-          "#fffef8"
+          [
+            "motorway",
+            "trunk",
+            "primary"
+          ],
+          "#E5AA28",
+          "#777777"
         ],
         "line-width": [
           "interpolate",
@@ -378,33 +376,128 @@
               "earth",
               "unpaved",
               "ground",
-              "fine_gravel"
+              "fine_gravel",
+              "sand",
+              "compacted",
+              "rock",
+              "mud",
+              "grass",
+              "pebblestone"
             ]
           ]
         ],
         [
-          "in",
+          "!",
           [
-            "get",
-            "class"
-          ],
-          [
-            "literal",
+            "in",
             [
-              "service",
-              "residential",
-              "unclassified",
-              "tertiary"
+              "get",
+              "class"
+            ],
+            [
+              "literal",
+              [
+                "path",
+                "footway",
+                "steps",
+                "bridleway",
+                "cycleway",
+                "track"
+              ]
             ]
           ]
         ]
       ],
       "paint": {
-        "line-color": "#986e4b",
-        "line-width": 1.2,
-        "line-dasharray": [
-          3,
-          2
+        "line-color": "#98632E",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            1.25,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            0.95,
+            0.6
+          ],
+          12,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            3.6,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            2.74,
+            1.73
+          ],
+          15,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            6.5,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            4.94,
+            3.12
+          ],
+          19,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            15.0,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            11.4,
+            7.2
+          ]
         ]
       },
       "source-layer": "roads"
@@ -416,7 +509,7 @@
       "source-layer": "roads",
       "minzoom": 12,
       "paint": {
-        "line-color": "#906533",
+        "line-color": "#98632E",
         "line-width": [
           "interpolate",
           [
@@ -426,16 +519,45 @@
             "zoom"
           ],
           12,
-          1,
+          2,
           16,
-          2.2,
+          3.6,
           19,
-          4
-        ],
-        "line-dasharray": [
-          4,
-          2
+          6
         ]
+      },
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "track"
+      ]
+    },
+    {
+      "id": "track-center",
+      "type": "line",
+      "source": "outdoors",
+      "source-layer": "roads",
+      "minzoom": 12,
+      "paint": {
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          12,
+          0.55,
+          16,
+          1,
+          19,
+          2
+        ],
+        "line-color": "#FFE0A3"
       },
       "filter": [
         "==",
@@ -497,24 +619,143 @@
       "source-layer": "roads",
       "minzoom": 13,
       "paint": {
-        "line-color": "#a9536c",
-        "line-width": 1.4,
-        "line-dasharray": [
-          1,
-          3
+        "line-color": "#555555",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            1.25,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            0.95,
+            0.6
+          ],
+          12,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            3.6,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            2.74,
+            1.73
+          ],
+          15,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            6.5,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            4.94,
+            3.12
+          ],
+          19,
+          [
+            "match",
+            [
+              "get",
+              "class"
+            ],
+            [
+              "motorway",
+              "trunk",
+              "primary"
+            ],
+            15.0,
+            [
+              "secondary",
+              "tertiary"
+            ],
+            11.4,
+            7.2
+          ]
         ]
       },
       "filter": [
-        "in",
+        "all",
         [
-          "get",
-          "access"
+          "in",
+          [
+            "get",
+            "access"
+          ],
+          [
+            "literal",
+            [
+              "private",
+              "no"
+            ]
+          ]
         ],
         [
-          "literal",
+          "any",
           [
-            "private",
-            "no"
+            "!",
+            [
+              "in",
+              [
+                "get",
+                "class"
+              ],
+              [
+                "literal",
+                [
+                  "path",
+                  "footway",
+                  "steps",
+                  "bridleway",
+                  "cycleway",
+                  "track"
+                ]
+              ]
+            ]
+          ],
+          [
+            "==",
+            [
+              "get",
+              "class"
+            ],
+            "track"
           ]
         ]
       ]

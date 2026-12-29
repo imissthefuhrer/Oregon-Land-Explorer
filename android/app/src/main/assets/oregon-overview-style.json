@@ -57,7 +57,7 @@
       "maxzoom": 9,
       "layout": { "line-join": "round", "line-cap": "round" },
       "paint": {
-        "line-color": "#ba8550",
+        "line-color": "#E5AA28",
         "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 8, 1.8],
         "line-opacity": ["interpolate", ["linear"], ["zoom"], 8, 1, 9, 0]
       }

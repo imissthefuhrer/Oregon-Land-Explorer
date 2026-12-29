@@ -36,6 +36,8 @@ for i,b in enumerate(geom):
             if metres(segment).length>=100:
                 routes.append(('usfs',a['TRAIL_NAME'][i],segment))
 print('USFS candidate km',candidate/1000,flush=True)
+from pipeline.route_context import contextualize
+routes=contextualize(routes)
 k,n,g=map(np.array,zip(*routes))
 length=s.length(metres(g))
 for key in sorted(set(k)):
