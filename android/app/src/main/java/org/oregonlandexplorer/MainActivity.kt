@@ -978,7 +978,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val installed=region ?: return
         if(!ready || destroyed) return
         val bounds=m.projection.visibleRegion.latLngBounds
-        val zoom=m.cameraPosition.zoom.toInt().coerceIn(5,14)
+        val zoom=m.cameraPosition.zoom.toInt().coerceIn(5,16)
         val generation=++labelRevision
         labelWork.execute {
             val features=installed.discovery.visible(bounds,zoom)

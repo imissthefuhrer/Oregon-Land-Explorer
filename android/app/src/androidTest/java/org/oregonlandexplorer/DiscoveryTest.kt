@@ -52,6 +52,8 @@ class DiscoveryTest {
             device.swipe(180,475,180,165,20)
             snap("legend")
             device.pressBack()
+            move(45.34,-121.71,13.5)
+            snap("snowpaths")
             move(45.37,-121.70,11.0)
             device.click(device.displayWidth/2,device.displayHeight/2)
             check(device.wait(Until.hasObject(By.textStartsWith("Modeled snow")),6000))
@@ -114,7 +116,7 @@ class DiscoveryTest {
                 listOf("rocks","44.955","-122.327","14.1"),
                 listOf("canyon","44.879","-122.657","14.4"),
                 listOf("island","45.078","-123.049","14.6"),
-                listOf("agnes","44.959","-124.016","15"),
+                listOf("agnes","44.9518","-124.016","15"),
                 listOf("cochran","45.7056","-123.4162","13"),
                 listOf("grand","45.127","-123.038","14"),
                 listOf("molalla","45.29635","-122.7028","14"),

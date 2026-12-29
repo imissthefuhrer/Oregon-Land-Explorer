@@ -13,7 +13,7 @@ internal data class Spot(val name:String,val kind:String,val county:String,val x
     val prominent get()=hint!="restricted" && (kind in landmarks || kind in launches)
     val neutral get()=kind!="Community" && !recreation && !prominent
     companion object {
-        val landmarks=setOf("Summit","Pillar","Arch","Waterfall","Trailhead","Viewpoint","Cliff","Gap")
+        val landmarks=setOf("Rock","Summit","Pillar","Arch","Waterfall","Trailhead","Viewpoint","Cliff","Gap")
         val launches=setOf("Hand carry / nonmotor","Ramp + hand carry","Trailered ramp","Boat facility")
         val boatKinds=launches+setOf("Boating · check restrictions","Dock · launch unknown","Boat access")
     }
@@ -37,7 +37,7 @@ internal data class Spot(val name:String,val kind:String,val county:String,val x
             "Community" -> "town"
             "Lake & pond","River & stream","Waterfall" -> "water"
             "Camping" -> "tent"
-            "Summit","Pillar","Arch","Cliff","Gap","Viewpoint" -> "peak"
+            "Rock","Summit","Pillar","Arch","Cliff","Gap","Viewpoint" -> "peak"
             "Hand carry / nonmotor" -> "paddle"
             "Boat access","Ramp + hand carry","Trailered ramp","Boat facility" -> "boat"
             "Trail","Trailhead" -> "walk"
@@ -95,7 +95,7 @@ internal class Discovery(context:Context,packages:List<MapPackage>) {
                 it.prominent || it.kind=="Community" -> 4
                 it.recreation || it.kind=="Trail" -> 5
                 else -> 6 } },
-            { it.displayZoom },{ it.rank })).distinctBy { Triple(it.key,if(it.kind=="Pillar") "Summit" else it.kind,it.county) }.take(500)
+            { it.displayZoom },{ it.rank })).distinctBy { Triple(it.key,if(it.kind=="Pillar" || it.kind=="Rock") "Summit" else it.kind,it.county) }.take(500)
     }
 
     // One insertion, deletion, substitution or swapped pair in a word.

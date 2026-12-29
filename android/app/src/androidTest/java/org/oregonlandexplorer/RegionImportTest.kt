@@ -137,22 +137,22 @@ class RegionImportTest {
                 Thread.sleep(4500)
                 scenario.onActivity { a ->
                     val rect=android.graphics.RectF(0f,0f,a.mapView.width.toFloat(),a.mapView.height.toFloat())
-                    assertTrue("No rendered $layer at $name",a.map!!.queryRenderedFeatures(rect,layer).isNotEmpty())
+                    assertTrue("No rendered $layer at $name",a.map!!.queryRenderedFeatures(rect,*if(layer=="trails") arrayOf("trails","shared","uncertain") else arrayOf(layer)).isNotEmpty())
                     if(name=="st-louis") assertTrue("Ponds must have water polygons, not only a place label",a.map!!.queryRenderedFeatures(rect,"water").isNotEmpty())
                     assertTrue("No labels at $name",a.map!!.queryRenderedFeatures(rect,"road-labels","place-labels","park-labels").isNotEmpty())
                 }
                 device.executeShellCommand("screencap -p /sdcard/Download/ole-evidence/$name.png")
                 if(layer=="trails") {
-                    val latch=java.util.concurrent.CountDownLatch(1);var rustPixels=0
+                    val latch=java.util.concurrent.CountDownLatch(1);var pathPixels=0
                     scenario.onActivity { a -> a.map!!.snapshot { bitmap ->
                         for(x in 0 until bitmap.width step 2) for(y in 0 until bitmap.height step 2) {
                             val c=bitmap.getPixel(x,y)
-                            if(android.graphics.Color.red(c) in 145..185 && android.graphics.Color.green(c) in 60..110 && android.graphics.Color.blue(c) in 35..80) rustPixels++
+                            if(android.graphics.Color.red(c) in 145..240 && android.graphics.Color.green(c) in 0..60 && android.graphics.Color.blue(c) in 110..160) pathPixels++
                         }
                         latch.countDown()
                     } }
                     assertTrue(latch.await(20,java.util.concurrent.TimeUnit.SECONDS))
-                    assertTrue("Trails must be visibly painted at $name ($rustPixels rust pixels)",rustPixels>20)
+                    assertTrue("Trails must be visibly painted at $name ($pathPixels path pixels)",pathPixels>20)
                 }
             }
             for(i in 0 until 4) device.swipe(250,500,700,500,25)

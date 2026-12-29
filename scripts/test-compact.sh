@@ -22,7 +22,7 @@ inventory() {
   adb exec-out run-as "$pkg" find files/map-packages -type f -exec sha256sum {} + | sort
 }
 capture() {
-  for name in main maps coverage layers legend snow property search results oregon large large-layers; do
+  for name in main maps coverage layers legend snow snowpaths property search results oregon large large-layers; do
     adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/$name.png" || true
   done
 }
