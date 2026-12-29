@@ -5,7 +5,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.geometry.LatLng
 
 private fun icons()=buildMap<String,Bitmap> {
-    for(symbol in listOf("town","tree","water","peak","walk","boat","tent")) {
+    for(symbol in listOf("town","tree","water","peak","walk","boat","paddle","tent")) {
         val b=Bitmap.createBitmap(40,40,Bitmap.Config.ARGB_8888)
         b.density=320
         val c=Canvas(b)
@@ -14,6 +14,8 @@ private fun icons()=buildMap<String,Bitmap> {
         p.color=Color.parseColor(when(symbol) {
             "town" -> "#21384a"
             "peak" -> "#704b39"
+            "walk" -> "#E00089"
+            "paddle" -> "#007974"
             "water","boat" -> "#136896"
             else -> "#176044"
         })
@@ -25,7 +27,13 @@ private fun icons()=buildMap<String,Bitmap> {
         when(symbol) {
             "tree" -> { for(i in 0..7) line(20-i,11+i*2,20+i,11+i*2);line(20,25,20,30) }
             "water" -> for(y in listOf(17,24)) { line(10,y,16,y-3);line(16,y-3,23,y+1);line(23,y+1,30,y-2) }
-            "boat" -> { line(10,22,30,22);line(14,26,26,26);line(19,11,19,21);line(19,11,26,18) }
+            "paddle" -> {
+                c.drawOval(8f,16f,32f,24f,p)
+                line(13,30,27,10)
+                line(12,29,15,25)
+                line(25,15,28,11)
+            }
+            "boat" -> { line(9,14,29,26);line(10,27,30,27);line(16,11,28,17);line(28,17,31,15) }
             "peak","tent" -> {line(10,27,20,11);line(20,11,30,27);line(10,27,30,27)
                 if(symbol=="tent") line(20,16,20,27) else line(16,19,24,19) }
             "walk" -> { c.drawCircle(22f,11f,3f,p);line(20,16,17,23);line(17,23,12,29);line(17,23,24,29);line(14,18,20,16);line(20,16,27,20);line(27,17,27,28) }
@@ -96,6 +104,8 @@ internal class DiscoveryLabels(context:android.content.Context):android.view.Vie
                 chosen -> 0xff91203b
                 town -> 0xff182f40
                 quiet -> if(symbol=="water") 0xff416977 else 0xff505b52
+                symbol=="paddle" -> 0xff005951
+                symbol=="walk" -> 0xff9a0059
                 symbol=="water" || symbol=="boat" -> 0xff074f7c
                 symbol=="peak" -> 0xff673c20
                 else -> 0xff124c32

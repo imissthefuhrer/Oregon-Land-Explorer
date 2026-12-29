@@ -9,13 +9,22 @@ import org.maplibre.geojson.*
 internal data class Spot(val name:String,val kind:String,val county:String,val x:Double,val y:Double,
                          val rank:Int,val key:String,val aliases:String,val hint:String="") {
     val recreation get()=hint=="oprd" || hint=="odfw" || hint=="mapped"
-    val neutral get()=kind!="Community" && !recreation
+    val boating get()=kind in boatKinds
+    val prominent get()=hint!="restricted" && (kind in landmarks || kind in launches)
+    val neutral get()=kind!="Community" && !recreation && !prominent
+    companion object {
+        val landmarks=setOf("Summit","Pillar","Arch","Waterfall","Trailhead","Viewpoint","Cliff","Gap")
+        val launches=setOf("Hand carry / nonmotor","Ramp + hand carry","Trailered ramp","Boat facility")
+        val boatKinds=launches+setOf("Boating · check restrictions","Dock · launch unknown","Boat access")
+    }
     val displayZoom get()=when {
         hint=="restricted" -> maxOf(14,rank)
         hint=="oprd" -> 8
         hint=="odfw" -> 9
         hint=="large" -> 10
-        hint=="mapped" -> if(kind=="Trail") 13 else 11
+        prominent -> rank
+        kind=="Trail" -> maxOf(rank,12)
+        hint=="mapped" -> 11
         kind=="Lake & pond" -> 14
         kind=="Park & reserve" -> maxOf(11,rank)
         kind in listOf("Boat access","Camping","Trailhead","Day use","Viewpoint") -> 13
@@ -28,8 +37,9 @@ internal data class Spot(val name:String,val kind:String,val county:String,val x
             "Community" -> "town"
             "Lake & pond","River & stream","Waterfall" -> "water"
             "Camping" -> "tent"
-            "Summit","Viewpoint" -> "peak"
-            "Boat access" -> "boat"
+            "Summit","Pillar","Arch","Cliff","Gap","Viewpoint" -> "peak"
+            "Hand carry / nonmotor" -> "paddle"
+            "Boat access","Ramp + hand carry","Trailered ramp","Boat facility" -> "boat"
             "Trail","Trailhead" -> "walk"
             "Forest","Park & reserve","Day use" -> "tree"
             else -> "town"
@@ -43,7 +53,7 @@ internal class Discovery(context:Context,packages:List<MapPackage>) {
         lines.associate { it.substringBefore('\t').toLong() to it.substringAfter('\t') }
     }
     private val files=buildList {
-        val base=File(context.filesDir,"discovery-0130.sqlite")
+        val base=File(context.filesDir,"discovery-0150.sqlite")
         synchronized(Discovery::class.java) {
             if(!base.exists()) {
                 val tmp=File(base.path+".part")
@@ -75,12 +85,17 @@ internal class Discovery(context:Context,packages:List<MapPackage>) {
     fun visible(bounds:LatLngBounds,zoom:Int):List<Spot> {
         val dy=bounds.latitudeSpan*.15
         val dx=bounds.longitudeSpan*.15
-        val rows=query("WHERE z<=? AND y BETWEEN ? AND ? AND x BETWEEN ? AND ? ORDER BY z LIMIT 500",
+        val rows=query("WHERE z<=? AND y BETWEEN ? AND ? AND x BETWEEN ? AND ? ORDER BY z LIMIT 2400",
             (if(zoom<8) zoom else maxOf(zoom,11)).toString(),(bounds.latitudeSouth-dy).toString(),(bounds.latitudeNorth+dy).toString(),
             (bounds.longitudeWest-dx).toString(),(bounds.longitudeEast+dx).toString())
         return rows.filter { it.displayZoom<=zoom }.sortedWith(compareBy<Spot>(
-            { when { it.kind=="Community" && it.rank<=8 -> 0; it.hint=="oprd" || it.hint=="odfw" -> 1; it.kind=="Community" -> 2; it.recreation -> 3; else -> 4 } },
-            { it.displayZoom },{ it.rank })).distinctBy { it.key to it.kind }.take(500)
+            { when { it.kind=="Community" && it.rank<=8 -> 0; it.kind=="Hand carry / nonmotor" -> 1
+                it.kind=="Trailhead" || it.hint=="oprd" || it.hint=="odfw" -> 2
+                it.boating && it.prominent -> 3
+                it.prominent || it.kind=="Community" -> 4
+                it.recreation || it.kind=="Trail" -> 5
+                else -> 6 } },
+            { it.displayZoom },{ it.rank })).distinctBy { Triple(it.key,if(it.kind=="Pillar") "Summit" else it.kind,it.county) }.take(500)
     }
 
     // One insertion, deletion, substitution or swapped pair in a word.

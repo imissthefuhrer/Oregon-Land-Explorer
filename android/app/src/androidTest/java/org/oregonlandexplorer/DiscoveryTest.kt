@@ -110,6 +110,16 @@ class DiscoveryTest {
                 assertTrue(v.contains(LatLng(44.0,-124.5)) && v.contains(LatLng(44.0,-116.8)))
             }
             for((name,lat,lon,z) in listOf(
+                listOf("table","44.9702","-122.31006","12.3"),
+                listOf("rocks","44.955","-122.327","14.1"),
+                listOf("canyon","44.879","-122.657","14.4"),
+                listOf("island","45.078","-123.049","14.6"),
+                listOf("agnes","44.959","-124.016","15"),
+                listOf("cochran","45.7056","-123.4162","13"),
+                listOf("grand","45.127","-123.038","14"),
+                listOf("molalla","45.29635","-122.7028","14"),
+                listOf("bandon","43.12025","-124.41069","14"),
+                listOf("hood","45.34","-121.71","12"),
                 listOf("stayton","44.803","-122.795","10.6"),
                 listOf("scio","44.71","-122.845","10.5"),
                 listOf("jordan","44.748","-122.736","10.5"),
@@ -131,6 +141,10 @@ class DiscoveryTest {
                     val county=it.region!!.centerCounty(lat.toDouble(),lon.toDouble())
                     android.util.Log.i("Discovery","center $name $county")
                     if(name in listOf("stayton","scio","jordan")) assertFalse(hits.any { n -> n.endsWith("Reservoir") })
+                    if(context.packageManager.getPackageInfo(context.packageName,0).longVersionCode>=27) {
+                        if(name=="table") assertTrue(hits.toString(),"Table Rock" in hits)
+                        if(name=="bandon") assertTrue(hits.toString(),"Port of Bandon Paddle Launch" in hits)
+                    }
                     if(name=="woodburn") assertEquals("Marion",county)
                     if(name=="scio") assertEquals("Linn",county)
                     if(name=="corvallis") assertEquals("Benton",county)

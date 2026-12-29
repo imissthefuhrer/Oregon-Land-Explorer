@@ -24,6 +24,17 @@ class Region(private val context: Context) {
     val previousPackageIds: Set<String>
     private val localSources=HashMap<Pair<String,String>,LocalTiles.Archive>()
     private fun tileSource(pack: MapPackage,name: String,type: String)=LocalTiles.source(localSources.getValue(pack.id to name),type)
+    private val routes = synchronized(Region::class.java) {
+        val file=java.io.File(context.filesDir,"routes-0150.pmtiles")
+        if(!file.exists()) {
+            val temp=java.io.File(file.path+".part")
+            context.resources.openRawResource(R.raw.routes).use { input ->
+                temp.outputStream().use { input.copyTo(it) }
+            }
+            check(temp.renameTo(file))
+        }
+        LocalTiles.register(file)
+    }
     private val styleTemplate=context.assets.open("outdoor-style.json").bufferedReader().use { it.readText() }
     val legacyPackages: List<MapPackage> get()=parcelPackages.filter { !it.tiled }
     val parcelLayerIds: List<String> get()=listOf("parcel-fill","parcel-line")+parcelPackages.filter { it.tiled }.flatMap { listOf("parcel-fill-${it.id}","parcel-line-${it.id}") }
@@ -223,6 +234,7 @@ class Region(private val context: Context) {
         }
         for (i in 0 until original.length()) {
             val layer = original.getJSONObject(i)
+            if(layer.getString("id")=="trails") continue
             // Every land layer sits below the ocean and inland water polygons.
             when (layer.getString("id")) {
                 "land" -> addOverviewLayers(0, 1)
@@ -269,6 +281,9 @@ class Region(private val context: Context) {
             layers.put(JSONObject().put("id","parcel-line-${pack.id}").put("type","line").put("source",source).put("source-layer","boundaries").put("minzoom",12)
                 .put("paint",JSONObject().put("line-color","#956c39").put("line-opacity",0.6).put("line-width",0.85)))
         }
+        sources.put("routes",LocalTiles.source(routes,"vector"))
+        val paths=JSONArray(context.resources.openRawResource(R.raw.route_layers).bufferedReader().use { it.readText() })
+        for(i in 0 until paths.length()) layers.put(paths.getJSONObject(i))
         return style.toString()
     }
 }

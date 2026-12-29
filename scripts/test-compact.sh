@@ -14,7 +14,7 @@ test_case() {
 }
 compare() {
   test_case 'DiscoveryTest#comparison' "$1"
-  for name in stayton scio jordan woodburn corvallis falls detroit mission champoeg detail; do
+  for name in table rocks canyon island agnes cochran grand molalla bandon hood stayton scio jordan woodburn corvallis falls detroit mission champoeg detail; do
     adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/$1-$name.png"
   done
 }
@@ -32,6 +32,7 @@ inventory > output/before
 grep -q registry.json output/before
 adb install -r output/delivery/*.apk
 inventory | cmp output/before
+compare after
 test_case 'DiscoveryTest#search' search
 test_case 'OfflineNavigationReliabilityTest#requestBurstKeepsAllActiveTiles' burst
 test_case 'DiscoveryTest#compact' compact
