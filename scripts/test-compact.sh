@@ -14,7 +14,7 @@ test_case() {
 }
 compare() {
   test_case 'DiscoveryTest#comparison' "$1"
-  for name in hoodclose silver woodclose salem portland lincoln bend beaverton wallowa forest table rocks canyon island agnes cochran grand molalla bandon hood stayton scio jordan woodburn corvallis falls detroit mission champoeg detail; do
+  for name in tracks ridge hoodclose silver woodclose salem portland lincoln bend beaverton wallowa forest table rocks canyon island agnes cochran grand molalla bandon hood stayton scio jordan woodburn corvallis falls detroit mission champoeg detail; do
     adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/$1-$name.png"
   done
 }

@@ -26,3 +26,5 @@ In the larger 0.15.0 benchmark boxes, Table Rock keeps 8 lines, Silver Falls 109
 Run python -m unittest tests.test_cartography tests.test_outdoor_routes for local checks. Android comparison and upgrade checks run in .github/workflows/cartography-v0151.yml. The offline index retains 1,201 boating records including 308 hand carry/nonmotor records. The versioned overlay takes an additional copy on upgrade. Older overlays are not deleted.
 
 © OpenStreetMap contributors, ODbL 1.0. See the linked source notes for licensing, source dates and coverage limitations.
+
+Deep snow filled the Mount Hood test viewport with pink behind the trail. The highest snow band now uses dark blue. The original millimeter thresholds, transparent zero and absent data, caching and tap inspection remain unchanged.

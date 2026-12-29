@@ -14,7 +14,7 @@ class Snow(file: File) {
         const val width = 990
         const val height = 540
         val colors = intArrayOf(0,0xff97faff.toInt(),0xff37c3fc.toInt(),0xff1774ed.toInt(),
-            0xff4230ce.toInt(),0xffa121cc.toInt(),0xffef2473.toInt())
+            0xff4230ce.toInt(),0xffa121cc.toInt(),0xff162D60.toInt())
         private val limits = intArrayOf(0,50,152,304,609,1219)
         val depthLabels = listOf("Clear · zero snow or unavailable","Trace – 2 in","2 – 6 in",
             "6 – 12 in","12 – 24 in","24 – 48 in","Over 48 in").mapIndexed { i,label ->

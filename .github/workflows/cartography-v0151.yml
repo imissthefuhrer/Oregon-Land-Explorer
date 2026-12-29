@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cartography-v0151-release
+  group: cartography-v0151-snow
   cancel-in-progress: true
 
 jobs:
