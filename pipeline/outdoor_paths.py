@@ -1,7 +1,6 @@
 """Run from project root with output/or.pbf (Geofabrik Oregon) and overview counties."""
 import json
 import pickle
-import osmium
 from shapely.geometry import LineString, shape
 from shapely import union_all, prepare
 
@@ -28,6 +27,7 @@ def classify(t):
     return 'walk'
 
 if __name__=='__main__':
+    import osmium
     state=union_all([shape(i['geometry']) for i in json.load(open('output/counties.json'))['features']])
     prepare(state)
     data=[]

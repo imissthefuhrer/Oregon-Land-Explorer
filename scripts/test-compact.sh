@@ -22,10 +22,14 @@ inventory() {
   adb exec-out run-as "$pkg" find files/map-packages -type f -exec sha256sum {} + | sort
 }
 capture() {
+  for name in table rocks canyon island agnes cochran grand molalla bandon hood; do
+    adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/last-$name.png" || true
+  done
   for name in main maps coverage layers legend snow snowpaths property search results oregon large large-layers; do
     adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/$name.png" || true
   done
 }
+
 trap capture EXIT
 compare before
 inventory > output/before
