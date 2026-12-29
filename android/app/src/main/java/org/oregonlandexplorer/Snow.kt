@@ -230,7 +230,8 @@ class Snow(file: File) {
         it.map(FileChannel.MapMode.READ_ONLY,0,it.size())
     }
     val day = LocalDate.ofEpochDay(grid.getLong(0))
-    val key = "snow-$day"
+    // MapLibre caches these PNGs as immutable. Version the palette independently of the raw grid.
+    val key = "snow-v2-$day"
     fun status(): String {
         val hours = Duration.between(day.atTime(6,0).toInstant(ZoneOffset.UTC),Instant.now()).toHours()
         return "$day 06:00 UTC · ${hours}h old" + if(hours>=48) " · STALE" else ""

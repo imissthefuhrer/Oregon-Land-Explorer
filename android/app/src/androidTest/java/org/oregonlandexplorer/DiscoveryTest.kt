@@ -87,7 +87,7 @@ class DiscoveryTest {
             device.pressBack()
             SystemClock.sleep(500)
             scenario.onActivity { assertEquals(camera,it.map!!.cameraPosition) }
-            move(44.879,-122.657,14.4)
+            move(45.108,-122.897,16.0)
             snap("overlays-on")
             tap("Layers")
             tap("Parcel boundaries")
@@ -105,6 +105,12 @@ class DiscoveryTest {
             device.pressBack()
             move(45.34,-121.71,13.5)
             snap("snowpaths")
+            // Same grid and camera as before upgrade. Stale v1 tiles would still fill the viewport pink.
+            val snowShot=android.graphics.BitmapFactory.decodeFile(File(context.filesDir,"snowpaths.png").path)
+            val sample=snowShot.getPixel(snowShot.width/4,snowShot.height/2)
+            snowShot.recycle()
+            assertTrue("Expected blue deep snow, got ${Integer.toHexString(sample)}",
+                android.graphics.Color.blue(sample)>android.graphics.Color.red(sample)+15)
             move(45.37,-121.70,11.0)
             device.click(device.displayWidth/2,device.displayHeight/2)
             check(device.wait(Until.hasObject(By.textStartsWith("Modeled snow")),6000))
