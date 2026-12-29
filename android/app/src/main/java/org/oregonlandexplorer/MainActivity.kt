@@ -149,7 +149,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         snowScale(options)
     }
     private fun snowScale(options:LinearLayout) {
-        listOf("Clear · zero snow or unavailable","Trace – 2 in","2 – 6 in","6 – 12 in","12 – 24 in","24 – 48 in","Over 48 in").forEachIndexed { i,name ->
+        Snow.depthLabels.forEachIndexed { i,name ->
             options.addView(TextView(this).apply {
                 text=name
                 compoundDrawablePadding=10.dp
@@ -623,6 +623,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
         swatch("County with parcel coverage",OregonOverview.COVERED_COLOR)
         swatch("County without parcel coverage",OregonOverview.UNINSTALLED_COLOR)
         note("Parcel boundaries are approximate. Check property details for ownership and access.")
+        list.heading("Land and water")
+        swatch("Woodland","#c6d9b4",217)
+        swatch("Park","#91d0a1",217)
+        swatch("Farmland","#e7e8cf",217)
+        swatch("Grass","#dbe5c8",217)
+        swatch("Beach","#ead29b",217)
+        swatch("Wetland","#c9deda",217)
+        swatch("Water","#8fc8dc")
+        line("Stream","#68afca",2,"#00000000")
         list.heading("Modeled snow depth")
         snowScale(list)
         note("Both zero and missing data are transparent. Tap the map with snow enabled to distinguish No snow (0 in) from No data. Opacity changes the visible tint.")

@@ -14,7 +14,7 @@ test_case() {
 }
 compare() {
   test_case 'DiscoveryTest#comparison' "$1"
-  for name in salem portland lincoln bend beaverton wallowa forest table rocks canyon island agnes cochran grand molalla bandon hood stayton scio jordan woodburn corvallis falls detroit mission champoeg detail; do
+  for name in hoodclose silver woodclose salem portland lincoln bend beaverton wallowa forest table rocks canyon island agnes cochran grand molalla bandon hood stayton scio jordan woodburn corvallis falls detroit mission champoeg detail; do
     adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/$1-$name.png"
   done
 }
@@ -25,13 +25,17 @@ capture() {
   for name in table rocks canyon island agnes cochran grand molalla bandon hood; do
     adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/last-$name.png" || true
   done
-  for name in large-legend large-end legend0 legend1 legend2 overlays-off snow-scale main maps coverage layers legend snow snowpaths property search results oregon large large-layers; do
+  for name in large-legend large-end legend0 legend1 legend2 legend3 legend4 overlays-on overlays-off snow-scale main maps coverage layers legend snow snowpaths property search results oregon large large-layers; do
     adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/$name.png" || true
   done
 }
 
 trap capture EXIT
 compare before
+test_case "DiscoveryTest#baselineLegend" baseline-legend
+for name in before-legend before-snowpaths; do
+  adb exec-out run-as "$pkg" cat "files/$name.png" > "output/screens/$name.png"
+done
 inventory > output/before
 grep -q registry.json output/before
 adb install -r output/delivery/*.apk

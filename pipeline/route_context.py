@@ -70,6 +70,7 @@ def contextualize(routes):
         matches=np.zeros(len(points),bool)
         matches[s.STRtree(areas).query(points,predicate='dwithin',distance=distance)[0]]=True
         return matches
+    green.extend(park_relations())
     woods=within(green)
     urban=within(built)
     nearby=within(roads,.00045)
@@ -80,4 +81,19 @@ def contextualize(routes):
             t,hike=tags[g.wkb]
             k=refine(k,t,hike,woods[i],urban[i],nearby[i],lengths[i])
         result.append((k,name,g))
+    return result
+
+def park_relations():
+    """Assemble split park/woodland rings, including interior exclusions."""
+    from shapely import from_wkb
+    factory=osmium.geom.WKBFactory()
+    evidence=[('leisure','nature_reserve'),('leisure','park'),('landuse','forest'),('natural','wood')]
+    areas=(osmium.FileProcessor('output/or.pbf').with_locations('flex_mem')
+           .with_areas(osmium.filter.TagFilter(*evidence))
+           .with_filter(osmium.filter.EntityFilter(osmium.osm.AREA))
+           .with_filter(osmium.filter.TagFilter(*evidence)))
+    result=[]
+    for area in areas:
+        if area.from_way() or not area.num_rings()[0]: continue
+        result.append(from_wkb(factory.create_multipolygon(area)))
     return result

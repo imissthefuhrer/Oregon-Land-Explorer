@@ -15,14 +15,18 @@ class Snow(file: File) {
         const val height = 540
         val colors = intArrayOf(0,0xff97faff.toInt(),0xff37c3fc.toInt(),0xff1774ed.toInt(),
             0xff4230ce.toInt(),0xffa121cc.toInt(),0xffef2473.toInt())
-        fun category(mm: Int) = when {
-            mm <= 0 -> 0
-            mm <= 50 -> 1
-            mm <= 152 -> 2
-            mm <= 304 -> 3
-            mm <= 609 -> 4
-            mm <= 1219 -> 5
-            else -> 6
+        private val limits = intArrayOf(0,50,152,304,609,1219)
+        val depthLabels = listOf("Clear · zero snow or unavailable","Trace – 2 in","2 – 6 in",
+            "6 – 12 in","12 – 24 in","24 – 48 in","Over 48 in").mapIndexed { i,label ->
+            when (i) {
+                0 -> label
+                limits.size -> "$label (≥ ${limits.last()+1} mm)"
+                else -> "$label (${limits[i-1]+1}–${limits[i]} mm)"
+            }
+        }
+        fun category(mm: Int): Int {
+            for (i in limits.indices) if (mm <= limits[i]) return i
+            return limits.size
         }
         @Volatile var current: Snow? = null
         @Volatile var message = ""

@@ -18,6 +18,35 @@ class DiscoveryTest {
         File(context.filesDir,"$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
         bmp.recycle()
     }
+    @Test fun baselineLegend() {
+        context.resources.openRawResource(R.raw.snow_backup).use {
+            Snow.installCompact(it,File(context.filesDir,"snodas.bin")) {}
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitFor {
+                var ready=false
+                scenario.onActivity { ready=it.ready && it.mapReadyMs>0 }
+                ready
+            }
+            fun tap(label:String) {
+                device.wait(Until.findObject(By.text(label)),5000).click()
+                SystemClock.sleep(500)
+            }
+            scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(45.34,-121.71),13.5)) }
+            tap("Layers")
+            tap("Map legend")
+            snap("before-legend")
+            device.pressBack()
+            SystemClock.sleep(500)
+            tap("Snow depth")
+            device.pressBack()
+            SystemClock.sleep(1200)
+            snap("before-snowpaths")
+            tap("Layers")
+            tap("Snow depth")
+            device.pressBack()
+        }
+    }
     @Test fun compact() {
         context.resources.openRawResource(R.raw.snow_backup).use { Snow.installCompact(it,File(context.filesDir,"snodas.bin")) {} }
         context.assets.open("packs/gervais-original-parcels.olepack").use { PackageStore(context).importPackage(it) }
@@ -46,14 +75,20 @@ class DiscoveryTest {
             snap("coverage")
             device.pressBack()
             tap("Layers")
+            var camera:org.maplibre.android.camera.CameraPosition?=null
+            scenario.onActivity { camera=it.map!!.cameraPosition }
             tap("Map legend")
             check(device.wait(Until.hasObject(By.text("Roads and trails")),5000))
             snap("legend")
-            repeat(3) {
+            repeat(5) {
                 device.swipe(180,device.displayHeight*3/4,180,device.displayHeight/5,22)
                 snap("legend$it")
             }
             device.pressBack()
+            SystemClock.sleep(500)
+            scenario.onActivity { assertEquals(camera,it.map!!.cameraPosition) }
+            move(44.879,-122.657,14.4)
+            snap("overlays-on")
             tap("Layers")
             tap("Parcel boundaries")
             tap("Public land")
@@ -107,7 +142,7 @@ class DiscoveryTest {
             snap("large-layers")
             device.wait(Until.findObject(By.text("Map legend")),5000).click()
             snap("large-legend")
-            repeat(6) { device.swipe(180,device.displayHeight*3/4,180,device.displayHeight/5,20) }
+            repeat(10) { device.swipe(180,device.displayHeight*3/4,180,device.displayHeight/5,20) }
             snap("large-end")
             device.pressBack()
             check(device.wait(Until.hasObject(By.text("Layers")),5000))
@@ -140,6 +175,9 @@ class DiscoveryTest {
                 listOf("bend","44.056","-121.315","15"),
                 listOf("beaverton","45.49","-122.8","16"),
                 listOf("wallowa","45.27","-117.21","14"),
+                listOf("hoodclose","45.34","-121.71","13.5"),
+                listOf("silver","44.884","-122.645","14.7"),
+                listOf("woodclose","45.15","-122.86","16"),
                 listOf("forest","44.89","-122.59","14.7"),
                 listOf("table","44.9702","-122.31006","11.6"),
                 listOf("rocks","44.955","-122.327","14.1"),
