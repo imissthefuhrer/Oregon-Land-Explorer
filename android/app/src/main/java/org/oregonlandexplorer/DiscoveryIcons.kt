@@ -94,7 +94,16 @@ internal class DiscoveryLabels(context:android.content.Context):android.view.Vie
             var top=p.y+radius+size
             if(!free()) {
                 box.offset(0f,-h+2*d)
-                if(!chosen && !free()) return
+                if(!chosen && !free()) {
+                    if(r.boating && r.prominent) {
+                        box.set(p.x-radius,p.y-radius,p.x+radius,p.y+radius)
+                        if(free()) {
+                            boxes.add(box)
+                            canvas.drawBitmap(symbols.getValue(symbol),null,box,null)
+                        }
+                    }
+                    return
+                }
                 top=p.y-radius-h+size
             }
             boxes.add(box)

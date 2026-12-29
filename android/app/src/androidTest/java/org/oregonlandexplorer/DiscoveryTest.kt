@@ -138,6 +138,16 @@ class DiscoveryTest {
                 File(context.filesDir,"$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
                 bmp.recycle()
                 if(updated) scenario.onActivity {
+                    if(name=="canyon" && context.packageManager.getPackageInfo(context.packageName,0).longVersionCode>=27) {
+                        val shot=android.graphics.BitmapFactory.decodeFile(File(context.filesDir,"canyon.png").path)
+                        var pink=0
+                        for(y in 0 until shot.height) for(x in 0 until shot.width) {
+                            val c=shot.getPixel(x,y)
+                            if(android.graphics.Color.red(c)>160 && android.graphics.Color.green(c)<85 && android.graphics.Color.blue(c) in 100..175) pink++
+                        }
+                        shot.recycle()
+                        assertTrue("Only $pink magenta map pixels",pink>200)
+                    }
                     val hits=it.labels.displayed
                     android.util.Log.i("Discovery","$name: "+hits.take(12))
                     val county=it.region!!.centerCounty(lat.toDouble(),lon.toDouble())

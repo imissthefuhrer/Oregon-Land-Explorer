@@ -235,6 +235,7 @@ class Region(private val context: Context) {
         for (i in 0 until original.length()) {
             val layer = original.getJSONObject(i)
             if(layer.getString("id")=="trails") continue
+            if(layer.getString("id")=="tracks") layer.getJSONObject("paint").remove("line-dasharray")
             // Every land layer sits below the ocean and inland water polygons.
             when (layer.getString("id")) {
                 "land" -> addOverviewLayers(0, 1)
