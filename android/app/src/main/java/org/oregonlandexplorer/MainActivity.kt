@@ -146,6 +146,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 }
             })
         })
+        snowScale(options)
+    }
+    private fun snowScale(options:LinearLayout) {
         listOf("Clear · zero snow or unavailable","Trace – 2 in","2 – 6 in","6 – 12 in","12 – 24 in","24 – 48 in","Over 48 in").forEachIndexed { i,name ->
             options.addView(TextView(this).apply {
                 text=name
@@ -539,52 +542,93 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 
-    private fun showLegend() {
-        val dialog = BottomSheetDialog(this)
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24.dp, 16.dp, 24.dp, 16.dp)
+    private fun showLegend() = panel("Map legend") { list,_ ->
+        fun row(title:String, sample:View) {
+            list.addView(LinearLayout(this).apply {
+                gravity=Gravity.CENTER_VERTICAL
+                minimumHeight=38.dp
+                addView(sample,LinearLayout.LayoutParams(48.dp,26.dp).apply { marginEnd=12.dp })
+                addView(TextView(context).apply {
+                    text=title
+                    textSize=15f
+                    setTextColor(panelInk)
+                    setPadding(0,4.dp,0,4.dp)
+                },LinearLayout.LayoutParams(0,-2,1f))
+            })
         }
-        fun label(value: String, size: Float) = TextView(this).apply { text = value; textSize = size }
-        fun item(title: String, color: String, fill: Boolean = true, outline: String = color) {
-            val row = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = 40.dp
-            }
-            row.addView(View(this).apply {
-                background = GradientDrawable().apply {
-                    setStroke(2.dp, Color.parseColor(outline))
-                    setColor(if (fill) Color.parseColor(color) else Color.TRANSPARENT)
-                    cornerRadius = 3.dp.toFloat()
+        fun note(value:String) = list.addView(TextView(this).apply {
+            text=value
+            setPadding(0,8.dp,0,4.dp)
+        })
+        fun line(title:String,color:String,size:Int,edge:String="#FFFDF6",stripe:String?=null) {
+            row(title,object:View(this@MainActivity) {
+                val pen=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                override fun onDraw(canvas:android.graphics.Canvas) {
+                    fun stroke(tint:String,weight:Int) {
+                        pen.color=Color.parseColor(tint)
+                        pen.strokeWidth=weight.dp.toFloat()
+                        canvas.drawLine(0f,height/2f,width.toFloat(),height/2f,pen)
+                    }
+                    stroke(edge,size+3)
+                    stroke(color,size)
+                    if(stripe!=null) stroke(stripe,2)
                 }
-            }, LinearLayout.LayoutParams(24.dp, 18.dp).apply { marginEnd = 12.dp })
-            row.addView(label(title, 15f))
-            content.addView(row)
+            })
         }
-        content.addView(label("Map legend", 22f).apply { ViewCompat.setAccessibilityHeading(this, true) })
-        item("Footpath · solid, shared · white center", "#E00089", false)
-        item("Uncertain path · narrow pink center", "#7E175F", false)
-        item("Motor route or track", "#896443", false)
-        item("Restricted route", "#663674", false)
-        item("Hand carry or nonmotor", "#007974")
-        item("Ramp or boating facility", "#136896")
-        content.addView(label("Mapped routes and facilities do not establish public access. Check closures and posted rules.", 14f))
-        item("County with installed parcel data", OregonOverview.COVERED_COLOR)
-        item("County without installed parcel data", OregonOverview.UNINSTALLED_COLOR)
-        item("Selected boundary", SELECTION_COLOR, outline = "#514700")
-        item("Assessor parcel boundary", "#B27A25", false)
-        item("Reported public surface ownership", publicLandColor("surface-ownership"))
-        item("Public agency management", publicLandColor("management"))
-        item("Public agency owned or managed", publicLandColor("owned-or-managed"))
-        item("Administrative boundary", publicLandColor("administrative"), false)
-        content.addView(label("Property details", 17f).apply { setPadding(0, 8.dp, 0, 0) })
-        item("Private ownership reported", PRIVATE_COLOR)
-        item("Ownership unknown or unclassified", UNKNOWN_COLOR)
-        content.addView(label("Parcel outlines show boundaries. Check the property details for ownership and access.", 14f))
-        content.addView(Button(this).apply { text = "Close"; setOnClickListener { dialog.dismiss() } })
-        dialog.setContentView(ScrollView(this).apply { addView(content) })
-        dialog.show()
+        fun swatch(title:String,color:String,fillAlpha:Int=255,round:Boolean=false) {
+            row(title,android.widget.ImageView(this).apply {
+                setImageDrawable(GradientDrawable().apply {
+                    setSize(if(round) 18.dp else 36.dp,18.dp)
+                    if(round) shape=GradientDrawable.OVAL
+                    val tint=Color.parseColor(color)
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(tint,fillAlpha))
+                    setStroke(1.dp,if(round) Color.WHITE else tint)
+                })
+                scaleType=android.widget.ImageView.ScaleType.CENTER
+            })
+        }
+        list.heading("Roads and trails")
+        line("Highway","#E5AA28",8)
+        line("Paved or unspecified road","#777777",5)
+        line("Unpaved road or motor route","#98632E",5)
+        line("Forest or logging track","#98632E",7,stripe="#FFE0A3")
+        line("Hiking trail or outdoor footpath","#E00089",5)
+        line("Shared recreational path","#008D83",8,stripe="#FFFDF6")
+        line("Unclassified path · zoom in","#7545BD",3)
+        line("Restricted route","#555555",5)
+        note("Wider roads indicate higher road classes. Mapped routes and facilities do not establish public access.")
+        list.heading("Outdoor destinations")
+        val symbols=discoveryIcons()
+        fun symbol(title:String,id:String) = row(title,android.widget.ImageView(this).apply {
+            setImageBitmap(symbols.getValue(id))
+        })
+        symbol("Trailhead or trail","walk")
+        symbol("Hand carry or nonmotor launch","paddle")
+        symbol("Boat ramp or boating access","boat")
+        symbol("Waterfall, lake or stream","water")
+        symbol("Summit, rock, pass or viewpoint","peak")
+        symbol("Park, forest or day use","tree")
+        symbol("Camping","tent")
+        symbol("Community or other place","town")
+        note("Some landmarks and water access sites show only a name. Check site details for launch type and restrictions.")
+        swatch("Search destination","#c73350",round=true)
+        swatch("GPS position","#298cff",round=true)
+        list.heading("Ownership and coverage")
+        line("Assessor parcel boundary","#99956C39",2,"#00000000")
+        line("Selected parcel",SELECTION_COLOR,5,"#514700")
+        swatch("Reported public surface ownership",publicLandColor("surface-ownership"),41)
+        swatch("Public agency management",publicLandColor("management"),41)
+        swatch("Public agency owned or managed",publicLandColor("owned-or-managed"),41)
+        swatch("Administrative boundary",publicLandColor("administrative"),0)
+        swatch("County with parcel coverage",OregonOverview.COVERED_COLOR)
+        swatch("County without parcel coverage",OregonOverview.UNINSTALLED_COLOR)
+        note("Parcel boundaries are approximate. Check property details for ownership and access.")
+        list.heading("Modeled snow depth")
+        snowScale(list)
+        note("Both zero and missing data are transparent. Tap the map with snow enabled to distinguish No snow (0 in) from No data. Opacity changes the visible tint.")
     }
+
+
     private fun sheet(title: String, body: String) {
         val dialog = BottomSheetDialog(this)
         val content = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24.dp,20.dp,24.dp,32.dp) }
@@ -600,7 +644,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             val m=p.manifest
             "${if(p.enabled) "Enabled" else "Disabled"}: ${m.getString("name")}\n${p.kind} · revision ${m.optInt("revision",1)} · ${"%.2f".format(p.payloadBytes/1048576.0)} MiB\nBounds W,S,E,N: ${m.getJSONArray("bbox")}\nExtracted: ${m.optString("extracted_at")}\n${m.getString("attribution")}"
         }
-        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOffline discovery: USGS GNIS and OpenStreetMap contributors (ODbL). Points are representative, not entrances or access permission. Recreation symbols use Oregon State Parks visitor listings, ODFW Easy Angling guides and explicit mapped access tags. Check posted restrictions.\nBoating sites: Oregon State Marine Board, filtered and reclassified by launch and restriction fields. Status can change. Trails: USDA Forest Service TrailNFS and OpenStreetMap.\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; footpaths are solid magenta; forest tracks are muted brown; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
+        sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOffline discovery: USGS GNIS and OpenStreetMap contributors (ODbL). Points are representative, not entrances or access permission. Recreation symbols use Oregon State Parks visitor listings, ODFW Easy Angling guides and explicit mapped access tags. Check posted restrictions.\nBoating sites: Oregon State Marine Board, filtered and reclassified by launch and restriction fields. Status can change. Trails: USDA Forest Service TrailNFS and OpenStreetMap.\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nSee Layers → Map legend for roads, trails and restrictions. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Designated recreation areas use agency records for general access. Posted restrictions and closures take precedence.\n\nStatewide highways and waterways use bulk OpenStreetMap data. Ocean polygons are derived from the OSM coastline using processed water polygons. County boundaries are from Oregon Water Resources Department. All map data, labels and fonts are local. Internet used for manual snow refresh. Vector geometry is stored through zoom 15 and magnified above it. Aerial detail depends on the installed package. Home coverage must be checked privately using GPS.")
     }
     private lateinit var mapSide:LinearLayout
     private val panelInk get()=if((resources.configuration.uiMode and 48)==32) Color.WHITE else pine
@@ -719,7 +763,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
     private fun showBasemaps() {
-        panel("Layers") { list,_ ->
+        panel("Layers") { list,dialog ->
+            list.entry("Map legend"){ dialog.dismiss();showLegend() }
             list.heading("Basemap")
             val group=RadioGroup(this).apply { orientation=RadioGroup.HORIZONTAL }
             for(name in listOf("Outdoor","Aerial")) group.addView(RadioButton(this).apply {
@@ -742,7 +787,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
                         visibility(if(on) Property.VISIBLE else Property.NONE))
                 }
             })
-            list.entry("Map legend"){ showLegend() }
             list.heading("Snow")
             list.addView(TextView(this).apply { text="Tap any map location for depth and land records." })
             snowOptions(list)

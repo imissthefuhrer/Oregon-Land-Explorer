@@ -46,11 +46,27 @@ class DiscoveryTest {
             snap("coverage")
             device.pressBack()
             tap("Layers")
+            tap("Map legend")
+            check(device.wait(Until.hasObject(By.text("Roads and trails")),5000))
+            snap("legend")
+            repeat(3) {
+                device.swipe(180,device.displayHeight*3/4,180,device.displayHeight/5,22)
+                snap("legend$it")
+            }
+            device.pressBack()
+            tap("Layers")
+            tap("Parcel boundaries")
+            tap("Public land")
+            device.pressBack()
+            snap("overlays-off")
+            tap("Layers")
+            tap("Parcel boundaries")
+            tap("Public land")
             tap("Outdoor")
             tap("Snow depth")
             snap("layers")
             device.swipe(180,475,180,165,20)
-            snap("legend")
+            snap("snow-scale")
             device.pressBack()
             move(45.34,-121.71,13.5)
             snap("snowpaths")
@@ -89,6 +105,12 @@ class DiscoveryTest {
             snap("large")
             device.findObject(By.text("Layers")).click()
             snap("large-layers")
+            device.wait(Until.findObject(By.text("Map legend")),5000).click()
+            snap("large-legend")
+            repeat(6) { device.swipe(180,device.displayHeight*3/4,180,device.displayHeight/5,20) }
+            snap("large-end")
+            device.pressBack()
+            check(device.wait(Until.hasObject(By.text("Layers")),5000))
         }
     }
     val inst=InstrumentationRegistry.getInstrumentation()
@@ -112,6 +134,13 @@ class DiscoveryTest {
                 assertTrue(v.contains(LatLng(44.0,-124.5)) && v.contains(LatLng(44.0,-116.8)))
             }
             for((name,lat,lon,z) in listOf(
+                listOf("salem","44.939","-123.039","16.5"),
+                listOf("portland","45.519","-122.681","16"),
+                listOf("lincoln","44.967","-124.014","16"),
+                listOf("bend","44.056","-121.315","15"),
+                listOf("beaverton","45.49","-122.8","16"),
+                listOf("wallowa","45.27","-117.21","14"),
+                listOf("forest","44.89","-122.59","14.7"),
                 listOf("table","44.9702","-122.31006","11.6"),
                 listOf("rocks","44.955","-122.327","14.1"),
                 listOf("canyon","44.879","-122.657","14.4"),

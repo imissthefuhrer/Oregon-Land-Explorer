@@ -4,7 +4,7 @@ import android.graphics.*
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.geometry.LatLng
 
-private fun icons()=buildMap<String,Bitmap> {
+internal fun discoveryIcons()=buildMap<String,Bitmap> {
     for(symbol in listOf("town","tree","water","peak","walk","boat","paddle","tent")) {
         val b=Bitmap.createBitmap(40,40,Bitmap.Config.ARGB_8888)
         b.density=320
@@ -53,7 +53,7 @@ internal class DiscoveryLabels(context:android.content.Context):android.view.Vie
         set(value) { field=value; invalidate() }
     val displayed=mutableListOf<String>()
     private val d=resources.displayMetrics.density
-    private val symbols=icons()
+    private val symbols=discoveryIcons()
     private val pen=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         textAlign=Paint.Align.CENTER
         strokeJoin=Paint.Join.ROUND

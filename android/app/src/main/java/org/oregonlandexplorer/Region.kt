@@ -25,7 +25,7 @@ class Region(private val context: Context) {
     private val localSources=HashMap<Pair<String,String>,LocalTiles.Archive>()
     private fun tileSource(pack: MapPackage,name: String,type: String)=LocalTiles.source(localSources.getValue(pack.id to name),type)
     private val routes = synchronized(Region::class.java) {
-        val file=java.io.File(context.filesDir,"routes-0150.pmtiles")
+        val file=java.io.File(context.filesDir,"routes-0151.pmtiles")
         if(!file.exists()) {
             val temp=java.io.File(file.path+".part")
             context.resources.openRawResource(R.raw.routes).use { input ->
@@ -235,7 +235,6 @@ class Region(private val context: Context) {
         for (i in 0 until original.length()) {
             val layer = original.getJSONObject(i)
             if(layer.getString("id")=="trails") continue
-            if(layer.getString("id")=="tracks") layer.getJSONObject("paint").remove("line-dasharray")
             // Every land layer sits below the ocean and inland water polygons.
             when (layer.getString("id")) {
                 "land" -> addOverviewLayers(0, 1)
