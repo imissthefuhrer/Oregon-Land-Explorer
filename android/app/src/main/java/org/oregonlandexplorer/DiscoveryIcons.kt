@@ -109,20 +109,11 @@ internal class DiscoveryLabels(context:android.content.Context):android.view.Vie
             boxes.add(box)
             displayed.add(r.name)
             if(!chosen && !quiet) canvas.drawBitmap(symbols.getValue(symbol),null,RectF(p.x-radius,p.y-radius,p.x+radius,p.y+radius),null)
-            val color=when {
-                chosen -> 0xff91203b
-                town -> 0xff182f40
-                quiet -> if(symbol=="water") 0xff416977 else 0xff505b52
-                symbol=="paddle" -> 0xff005951
-                symbol=="walk" -> 0xff9a0059
-                symbol=="water" || symbol=="boat" -> 0xff074f7c
-                symbol=="peak" -> 0xff673c20
-                else -> 0xff124c32
-            }.toInt()
+            val color=Color.rgb(17,17,17)
             for(line in lines) {
                 pen.style=Paint.Style.STROKE
-                pen.strokeWidth=(if(quiet) 2.4f else 3.4f)*d
-                pen.color=0xfffffef7.toInt()
+                pen.strokeWidth=(if(quiet) 1.5f else 1.9f)*d
+                pen.color=Color.WHITE
                 canvas.drawText(line,x,top,pen)
                 pen.style=Paint.Style.FILL
                 pen.color=color

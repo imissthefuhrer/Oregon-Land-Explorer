@@ -20,14 +20,28 @@
       "maxzoom": 9,
       "paint": {
         "fill-color": "#eee9db",
-        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 1, 9, 0]
+        "fill-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          7.5,
+          1,
+          9,
+          0
+        ]
       }
     },
     {
       "id": "pacific-ocean",
       "type": "fill",
       "source": "pacific",
-      "paint": { "fill-color": "#a9d6ea" }
+      "paint": {
+        "fill-color": "#69B5DB"
+      }
     },
     {
       "id": "oregon-water",
@@ -35,7 +49,9 @@
       "source": "oregon-overview",
       "source-layer": "water",
       "maxzoom": 10,
-      "paint": { "fill-color": "#8fc8dc" }
+      "paint": {
+        "fill-color": "#69B5DB"
+      }
     },
     {
       "id": "oregon-rivers",
@@ -44,9 +60,33 @@
       "source-layer": "waterway",
       "maxzoom": 9,
       "paint": {
-        "line-color": "#68afca",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 5, 0.6, 9, 1.4],
-        "line-opacity": ["interpolate", ["linear"], ["zoom"], 8, 1, 9, 0]
+        "line-color": "#69B5DB",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          5,
+          0.6,
+          9,
+          1.4
+        ],
+        "line-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          1,
+          9,
+          0
+        ]
       }
     },
     {
@@ -55,11 +95,38 @@
       "source": "oregon-overview",
       "source-layer": "roads",
       "maxzoom": 9,
-      "layout": { "line-join": "round", "line-cap": "round" },
+      "layout": {
+        "line-join": "round",
+        "line-cap": "round"
+      },
       "paint": {
         "line-color": "#E5AA28",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.8, 8, 1.8],
-        "line-opacity": ["interpolate", ["linear"], ["zoom"], 8, 1, 9, 0]
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          4,
+          0.8,
+          8,
+          1.8
+        ],
+        "line-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8,
+          1,
+          9,
+          0
+        ]
       }
     },
     {
@@ -67,11 +134,29 @@
       "type": "line",
       "source": "oregon-counties",
       "maxzoom": 9,
-      "filter": ["==", ["geometry-type"], "Polygon"],
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "Polygon"
+      ],
       "paint": {
         "line-color": "#8b8089",
         "line-width": 0.9,
-        "line-opacity": ["interpolate", ["linear"], ["zoom"], 7.5, 0.9, 9, 0]
+        "line-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          7.5,
+          0.9,
+          9,
+          0
+        ]
       }
     },
     {
@@ -80,18 +165,53 @@
       "source": "oregon-counties",
       "minzoom": 4,
       "maxzoom": 9,
-      "filter": ["==", ["geometry-type"], "Point"],
+      "filter": [
+        "==",
+        [
+          "geometry-type"
+        ],
+        "Point"
+      ],
       "layout": {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 8.5, 8, 12],
+        "text-field": [
+          "get",
+          "name"
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          4,
+          8.5,
+          8,
+          12
+        ],
         "text-padding": 2
       },
       "paint": {
-        "text-color": "#5f5360",
-        "text-halo-color": "#faf9f1",
-        "text-halo-width": 1.2,
-        "text-opacity": ["interpolate", ["linear"], ["zoom"], 8.5, 1, 9, 0]
+        "text-color": "#111111",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 0.85,
+        "text-opacity": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          8.5,
+          1,
+          9,
+          0
+        ]
       }
     },
     {
@@ -114,18 +234,41 @@
       "source-layer": "place",
       "maxzoom": 9,
       "layout": {
-        "text-field": ["get", "name"],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 5, 10, 8, 14],
-        "symbol-sort-key": ["get", "rank"],
+        "text-field": [
+          "get",
+          "name"
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          5,
+          10,
+          8,
+          14
+        ],
+        "symbol-sort-key": [
+          "get",
+          "rank"
+        ],
         "text-anchor": "top",
-        "text-offset": [0, 0.5],
+        "text-offset": [
+          0,
+          0.5
+        ],
         "text-padding": 2
       },
       "paint": {
-        "text-color": "#364d3c",
-        "text-halo-color": "#faf9f1",
-        "text-halo-width": 1.4
+        "text-color": "#111111",
+        "text-halo-color": "#FFFFFF",
+        "text-halo-width": 0.85
       }
     }
   ]

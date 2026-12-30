@@ -317,7 +317,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
         clearSelection()
         viewportGeneration++
         val camera=map?.cameraPosition
-        map?.setStyle(Style.Builder().fromJson(installed.style(aerialVisible))) { style ->
+        map?.setStyle(Style.Builder().fromJson(installed.style(aerialVisible)).apply {
+            MapTextures.tiles.forEach { (id,image) -> withImage(id,image) }
+        }) { style ->
             style.addSource(GeoJsonSource("parcels", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(FillLayer("parcel-fill", "parcels").apply {
                 minZoom = LEGACY_PARCEL_ZOOM
@@ -560,7 +562,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
             text=value
             setPadding(0,8.dp,0,4.dp)
         })
-        fun line(title:String,color:String,size:Int,edge:String="#FFFDF6",stripe:String?=null) {
+        fun line(title:String,color:String,size:Int,edge:String="#FFFDF6") {
             row(title,object:View(this@MainActivity) {
                 val pen=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
                 override fun onDraw(canvas:android.graphics.Canvas) {
@@ -571,7 +573,6 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     }
                     stroke(edge,size+3)
                     stroke(color,size)
-                    if(stripe!=null) stroke(stripe,2)
                 }
             })
         }
@@ -587,15 +588,32 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 scaleType=android.widget.ImageView.ScaleType.CENTER
             })
         }
+        fun texture(title:String,id:String,base:String?=null) {
+            row(title,object:View(this@MainActivity) {
+                val tile=MapTextures.tiles.getValue(id)
+                val brush=android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+                    shader=android.graphics.BitmapShader(tile,android.graphics.Shader.TileMode.REPEAT,android.graphics.Shader.TileMode.REPEAT).apply {
+                        val scale=resources.displayMetrics.density/2f
+                        setLocalMatrix(android.graphics.Matrix().apply { setScale(scale,scale) })
+                    }
+                }
+                override fun onDraw(canvas:android.graphics.Canvas) {
+                    if(base!=null) canvas.drawColor(Color.parseColor(base))
+                    val h=if(base==null) 6.dp else height
+                    canvas.translate(0f,(height-h)/2f)
+                    canvas.drawRect(0f,0f,width.toFloat(),h.toFloat(),brush)
+                }
+            })
+        }
         list.heading("Roads and trails")
         line("Highway","#E5AA28",8)
         line("Paved or unspecified road","#777777",5)
         line("Unpaved road or motor route","#98632E",5)
-        line("Forest or logging track","#98632E",7,stripe="#FFE0A3")
-        line("Hiking trail or outdoor footpath","#E00089",5)
-        line("Shared recreational path","#008D83",8,stripe="#FFFDF6")
-        line("Unclassified path · zoom in","#7545BD",3)
-        line("Restricted route","#555555",5)
+        line("Forest or logging track","#67452C",4)
+        texture("Hiking trail or outdoor footpath","hike")
+        texture("Shared recreational path","multi")
+        texture("Unclassified path · zoom in","dots")
+        texture("Restricted route","closed")
         note("Wider roads indicate higher road classes. Mapped routes and facilities do not establish public access.")
         list.heading("Outdoor destinations")
         val symbols=discoveryIcons()
@@ -624,14 +642,16 @@ class MainActivity : AppCompatActivity(), LocationListener {
         swatch("County without parcel coverage",OregonOverview.UNINSTALLED_COLOR)
         note("Parcel boundaries are approximate. Check property details for ownership and access.")
         list.heading("Land and water")
-        swatch("Woodland","#c6d9b4",217)
-        swatch("Park","#91d0a1",217)
-        swatch("Farmland","#e7e8cf",217)
-        swatch("Grass","#dbe5c8",217)
-        swatch("Beach","#ead29b",217)
-        swatch("Wetland","#c9deda",217)
-        swatch("Water","#8fc8dc")
-        line("Stream","#68afca",2,"#00000000")
+        texture("Woodland","trees","#659B59")
+        texture("Wetland","reeds","#9ACB88")
+        swatch("Park","#83D69A")
+        swatch("Farmland","#D9B477")
+        swatch("Grassland or scrub","#C6D76B")
+        swatch("Beach or sand","#EDD19C")
+        swatch("Residential · where mapped","#C8C8C8")
+        swatch("Industrial · where mapped","#C3ACD2")
+        swatch("Water","#69B5DB")
+        line("Stream","#69B5DB",2,"#00000000")
         list.heading("Modeled snow depth")
         snowScale(list)
         note("Both zero and missing data are transparent. Tap the map with snow enabled to distinguish No snow (0 in) from No data. Opacity changes the visible tint.")
