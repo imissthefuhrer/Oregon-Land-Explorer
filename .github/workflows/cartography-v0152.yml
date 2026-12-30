@@ -9,10 +9,12 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: android-actions/setup-android@v3
@@ -23,7 +25,7 @@ jobs:
         run: |
           mkdir -p output/{baseline,delivery}
           curl -fsSL 'https://github.com/imissthefuhrer/Oregon-Land-Explorer/releases/download/v0.15.1/Oregon-Land-Explorer-v0.15.1.apk' -o output/baseline/Oregon-Land-Explorer-v0.15.1.apk
-          echo 'f4e48dffd70efc616fe15041325a8b50c1053253d477ee01d98c5817019ae08c  output/baseline/Oregon-Land-Explorer-v0.15.1.apk' | sha256sum -c
+          echo 'f4e48dffd70efc616fe15041325a8b50c1053253d477ee01d98c5817019ae08c  output/baseline/Oregon-Land-Explorer-v0.15.1.apk' | shasum -a 256 -c
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
@@ -75,7 +77,9 @@ jobs:
         with:
           name: outdoor-apk
           path: output/delivery/
+      # Intel macOS runners use the host hypervisor directly.
       - name: Enable KVM
+        if: runner.os == 'Linux'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
