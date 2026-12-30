@@ -19,6 +19,7 @@ class DiscoveryTest {
         bmp.recycle()
     }
     @Test fun installCoffee() {
+        PackageStore(context).installBundled()
         // AndroidTest only. Existing North Willamette OSM tiles at z14, no ownership data.
         inst.context.assets.open("coffee.olepack").use { PackageStore(context).importPackage(it) }
         context.resources.openRawResource(R.raw.snow_backup).use {
