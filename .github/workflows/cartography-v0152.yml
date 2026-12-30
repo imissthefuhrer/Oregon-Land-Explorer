@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   verify:
-    runs-on: macos-15-intel
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -77,9 +77,7 @@ jobs:
         with:
           name: outdoor-apk
           path: output/delivery/
-      # Intel macOS runners use the host hypervisor directly.
       - name: Enable KVM
-        if: runner.os == 'Linux'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -97,3 +95,35 @@ jobs:
         with:
           name: map-checks
           path: output/screens/
+      - name: Check actual map and legend pixels
+        run: |
+          python -m pip install Pillow
+          python scripts/check-textures.py output/screens
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/feat/cartography-v0152' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: outdoor-apk
+      - name: Publish only the verified version and check the direct download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/feat/cartography-v0152" --jq .object.sha)" = "$GITHUB_SHA"
+          apk=Oregon-Land-Explorer-v0.15.2.apk
+          sha256sum "$apk" > SHA256SUMS.txt
+          gh release create v0.15.2 "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" --title 'Oregon Land Explorer v0.15.2' --notes-file - <<'NOTES'
+          Install over v0.15.1 to keep your maps and settings. No replacement packages are required.
+
+          Woodland trees and wetland reeds appear as you zoom in. Look for magenta hiking dashes, teal shared paths, purple dots for uncertain paths and charcoal restriction marks. Vehicle roads use solid lines. The map legend shows the new symbols. Mapped routes do not establish public access.
+
+          Existing regional tiles omit residential and industrial polygons. The style recognizes both where supplied.
+          NOTES
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/v0.15.2/$apk" -o published.apk
+          cmp "$apk" published.apk

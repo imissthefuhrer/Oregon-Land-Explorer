@@ -44,7 +44,7 @@ class DiscoveryTest {
             }
             move(45.325,-122.7896,14.6)
             snap("coffee")
-            move(45.077,-123.037,13.6)
+            move(45.077,-123.042,13.5)
             snap("farms")
             move(44.875,-122.63744,14.6)
             snap("forest")
@@ -55,6 +55,7 @@ class DiscoveryTest {
             snap("cover")
             device.pressBack()
             SystemClock.sleep(500)
+            tap("Layers")
             tap("Snow depth")
             device.pressBack()
             move(45.34,-121.71,13.5)
@@ -62,7 +63,7 @@ class DiscoveryTest {
         }
     }
     private fun UiDevice.scrollableLandKey():Boolean =
-        UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().text("Water"))
+        UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().text("Wetland"))
     @Test fun baselineLegend() {
         context.resources.openRawResource(R.raw.snow_backup).use {
             Snow.installCompact(it,File(context.filesDir,"snodas.bin")) {}
