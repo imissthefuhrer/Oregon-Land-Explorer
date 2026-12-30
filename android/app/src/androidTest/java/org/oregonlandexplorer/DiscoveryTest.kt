@@ -18,6 +18,50 @@ class DiscoveryTest {
         File(context.filesDir,"$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
         bmp.recycle()
     }
+    @Test fun installCoffee() {
+        // AndroidTest only. Existing North Willamette OSM tiles at z14, no ownership data.
+        inst.context.assets.open("coffee.olepack").use { PackageStore(context).importPackage(it) }
+        context.resources.openRawResource(R.raw.snow_backup).use {
+            Snow.installCompact(it,File(context.filesDir,"snodas.bin")) {}
+        }
+    }
+    @Test fun textures() {
+        check(PackageStore(context).installed().any { it.id=="test-coffee" && it.enabled })
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            waitFor {
+                var ready=false
+                scenario.onActivity { ready=it.ready && it.mapReadyMs>0 }
+                ready
+            }
+            fun tap(label:String) {
+                checkNotNull(device.wait(Until.findObject(By.text(label)),5000)) { label }.click()
+                SystemClock.sleep(500)
+            }
+            fun move(y:Double,x:Double,z:Double) {
+                scenario.onActivity { it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(y,x),z)) }
+                SystemClock.sleep(1600)
+            }
+            move(45.325,-122.7896,14.6)
+            snap("coffee")
+            move(45.077,-123.037,13.6)
+            snap("farms")
+            move(44.875,-122.63744,14.6)
+            snap("forest")
+            tap("Layers")
+            tap("Map legend")
+            snap("legend")
+            check(device.scrollableLandKey())
+            snap("cover")
+            device.pressBack()
+            SystemClock.sleep(500)
+            tap("Snow depth")
+            device.pressBack()
+            move(45.34,-121.71,13.5)
+            snap("snow")
+        }
+    }
+    private fun UiDevice.scrollableLandKey():Boolean =
+        UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().text("Water"))
     @Test fun baselineLegend() {
         context.resources.openRawResource(R.raw.snow_backup).use {
             Snow.installCompact(it,File(context.filesDir,"snodas.bin")) {}
