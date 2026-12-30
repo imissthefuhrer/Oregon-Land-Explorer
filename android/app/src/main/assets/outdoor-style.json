@@ -31,14 +31,10 @@
             "get",
             "class"
           ],
-          "wood",
-          "#659B59",
           "park",
           "#83D69A",
           "farmland",
           "#D9B477",
-          "wetland",
-          "#9ACB88",
           "grass",
           "#C6D76B",
           [
@@ -52,7 +48,42 @@
           "#C3ACD2",
           "#e8e8da"
         ]
-      }
+      },
+      "filter": [
+        "!",
+        [
+          "in",
+          [
+            "get",
+            "class"
+          ],
+          [
+            "literal",
+            [
+              "wood",
+              "wetland"
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "wood-base",
+      "type": "fill",
+      "source": "outdoors",
+      "source-layer": "land",
+      "minzoom": 8,
+      "paint": {
+        "fill-color": "#659B59"
+      },
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "wood"
+      ]
     },
     {
       "id": "trees",
@@ -83,6 +114,24 @@
           "class"
         ],
         "wood"
+      ]
+    },
+    {
+      "id": "wetland-base",
+      "type": "fill",
+      "source": "outdoors",
+      "source-layer": "land",
+      "minzoom": 8,
+      "paint": {
+        "fill-color": "#9ACB88"
+      },
+      "filter": [
+        "==",
+        [
+          "get",
+          "class"
+        ],
+        "wetland"
       ]
     },
     {
