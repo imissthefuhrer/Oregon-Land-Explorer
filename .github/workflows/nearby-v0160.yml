@@ -1,0 +1,122 @@
+name: Nearby Discovery v0.16.0
+on:
+  push:
+    branches: [feat/nearby-v0160]
+    paths: ['.github/workflows/nearby-v0160.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: android-actions/setup-android@v3
+        with: {packages: 'platform-tools platforms;android-35 build-tools;35.0.0', log-accepted-android-sdk-licenses: false}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.11.1'}
+      - name: Stage accepted signed baseline and exact offline data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output/{baseline,delivery}
+          gh run download 52820796929 -n outdoor-apk -D output/baseline
+          echo 'bf3dcff2896b6915a6f75dd35b78cd2d6662706f4ad4bd6b2405ae171a15c556  output/baseline/Oregon-Land-Explorer-v0.15.2.apk' | sha256sum -c
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          root = Path("android/app/src/main")
+          with ZipFile("output/baseline/Oregon-Land-Explorer-v0.15.2.apk") as apk:
+              for name in apk.namelist():
+                  if name.startswith("assets/") and not name.endswith("/"):
+                      path = root / name
+                      path.parent.mkdir(parents=True, exist_ok=True)
+                      if not path.exists():
+                          path.write_bytes(apk.read(name))
+                      assert path.read_bytes() == apk.read(name), name
+          PY
+      - name: Build with the established signing certificate
+        env:
+          OLE_SIGNING_KEY: ${{ secrets.OLE_SIGNING_KEY }}
+          OLE_STORE_PASSWORD: ${{ secrets.OLE_STORE_PASSWORD }}
+          OLE_CI_MAVEN_MIRROR: 'true'
+        run: |
+          set -o pipefail
+          test -n "$OLE_SIGNING_KEY"
+          export OLE_KEYSTORE="$RUNNER_TEMP/ole-signing.p12"
+          printf '%s' "$OLE_SIGNING_KEY" | base64 --decode > "$OLE_KEYSTORE"
+          gradle -p android --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          baseline=output/baseline/Oregon-Land-Explorer-v0.15.2.apk
+          python scripts/check-apk.py "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for file in "$baseline" "$apk"; do
+            "$tools/apksigner" verify --print-certs "$file" | grep -F 'Signer #1 certificate SHA-256 digest:'
+          done > output/delivery/signing-certificates.txt
+          test "$(sort -u output/delivery/signing-certificates.txt | wc -l)" -eq 1
+          grep -Fq ec846b5ee51ab8c5bc79f1b7f5c3b1ad19eefc39f7687db051899aa14881bb3e output/delivery/signing-certificates.txt
+          "$tools/aapt2" dump badging "$apk" | grep -F "name='org.oregonlandexplorer.expanded' versionCode='30' versionName='0.16.0'"
+          python - "$baseline" "$apk" <<'PY'
+          from sys import argv
+          from zipfile import ZipFile
+          def assets(apk):
+              return {name for name in apk.namelist() if name.startswith("assets/") and not name.endswith("/")}
+          with ZipFile(argv[1]) as old, ZipFile(argv[2]) as new:
+              assert assets(old) == assets(new)
+              for name in assets(old):
+                  assert old.read(name) == new.read(name), name
+          PY
+          cp "$apk" output/delivery/Oregon-Land-Explorer-v0.16.0.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nearby-apk
+          path: output/delivery/
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify offline upgrade and Nearby Discovery
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/test-nearby.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-checks
+          path: output/screens/
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/feat/nearby-v0160' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nearby-apk
+      - name: Publish only the verified version and check the direct download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/feat/nearby-v0160" --jq .object.sha)" = "$GITHUB_SHA"
+          apk=Oregon-Land-Explorer-v0.16.0.apk
+          sha256sum "$apk" > SHA256SUMS.txt
+          gh release create v0.16.0 "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" --title 'Oregon Land Explorer v0.16.0' --notes-file - <<'NOTES'
+          Install over v0.15.2 to retain existing maps and settings. Open Search → Nearby Discovery to find mapped trails and inferred natural areas offline. Seclusion is estimated. Points are not entrances and access evidence does not confirm current conditions or permission.
+          NOTES
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/v0.16.0/$apk" -o published.apk
+          cmp "$apk" published.apk
