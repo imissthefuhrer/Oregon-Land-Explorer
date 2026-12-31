@@ -25,6 +25,7 @@ def prepare():
     for key in sorted(set(layers)-{'names'}):
         burn(key,s.from_wkb(layers.pop(key)),key=='blocked')
     parks=[(s.from_wkb(g),n,a) for g,n,a in layers['names']]
+    burn('localpark',[g for g,n,a in parks if g.area<.01])
     pickle.dump(parks,open(CACHE/'parks','wb'))
     state=[s.from_geojson(json.dumps(f['geometry'])) for f in json.load(open('output/counties.json'))['features']]
     burn('state',state)
