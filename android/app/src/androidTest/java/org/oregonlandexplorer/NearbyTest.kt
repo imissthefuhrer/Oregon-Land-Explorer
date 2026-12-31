@@ -11,6 +11,61 @@ import org.maplibre.android.geometry.LatLng
 import java.io.File
 
 class NearbyTest {
+    @Test fun discoveryBack() {
+        val inst=InstrumentationRegistry.getInstrumentation()
+        val device=UiDevice.getInstance(inst)
+        val origin=LatLng(45.07841,-123.04947)
+        val latest=LatLng(44.95355,-124.01788)
+        val wait=DiscoveryTest()
+        fun gps(point:LatLng,age:Long=0)=android.location.Location("gps").apply {
+            latitude=point.latitude
+            longitude=point.longitude
+            accuracy=8f
+            elapsedRealtimeNanos=SystemClock.elapsedRealtimeNanos()-age*1000000000L
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            wait.waitFor {
+                var ready=false
+                scenario.onActivity { ready=it.ready && it.mapReadyMs>0 }
+                ready
+            }
+            for(fresh in listOf(false,true)) {
+                scenario.onActivity {
+                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(origin,12.5))
+                    it.onLocationChanged(gps(origin,if(fresh) 1L else 180L))
+                }
+                fun tap(selector:BySelector) {
+                    checkNotNull(device.wait(Until.findObject(selector),12000)) { selector }.click()
+                }
+                tap(By.text("Search"))
+                tap(By.text("Nearby Discovery"))
+                tap(By.textContains("Est. seclusion"))
+                wait.waitFor {
+                    var selected=false
+                    scenario.onActivity { selected=it.labels.selected!=null }
+                    selected
+                }
+                scenario.onActivity {
+                    it.map!!.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(45.2,-123.1),16.0))
+                    if(fresh) it.onLocationChanged(gps(latest))
+                }
+                device.pressBack()
+                wait.waitFor {
+                    var restored=false
+                    scenario.onActivity {
+                        val camera=it.map!!.cameraPosition
+                        restored=it.labels.selected==null && kotlin.math.abs(camera.zoom-12.5)<.01 &&
+                            camera.target!!.distanceTo(if(fresh) latest else origin)<5
+                    }
+                    restored
+                }
+                check(device.wait(Until.hasObject(By.text("Search")),5000))
+                check(!device.hasObject(By.text("Nearby Discovery")))
+                Log.i("Discovery","Back restored zoom and map, fresh GPS=$fresh")
+            }
+        }
+    }
+
     @Test fun offline() {
         val inst=InstrumentationRegistry.getInstrumentation()
         val context=inst.targetContext

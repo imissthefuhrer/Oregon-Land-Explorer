@@ -171,6 +171,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private lateinit var status: TextView
     private lateinit var locationStatus: TextView
     private lateinit var propertySheet: PropertySheet
+    private var discoveryCamera: org.maplibre.android.camera.CameraPosition? = null
+    private var discoveryGps: Location? = null
     private lateinit var selectionBack: OnBackPressedCallback
     private var parcelVisible = true
     private var publicLandVisible = true
@@ -248,7 +250,9 @@ class MainActivity : AppCompatActivity(), LocationListener {
             false
         }
         selectionBack = object : OnBackPressedCallback(false) {
-            override fun handleOnBackPressed() { clearSelection() }
+            override fun handleOnBackPressed() {
+                if(discoveryCamera!=null) leaveDiscovery() else clearSelection()
+            }
         }
         onBackPressedDispatcher.addCallback(this, selectionBack)
         propertySheet = PropertySheet(this, mapFrame, ::clearSelection)
@@ -314,6 +318,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private fun loadMap(installed: Region, resetCamera: Boolean = true) {
         ready=false
         LocalTiles.lastError=null
+        discoveryCamera=null
+        discoveryGps=null
         clearSelection()
         viewportGeneration++
         val camera=map?.cameraPosition
@@ -466,9 +472,30 @@ class MainActivity : AppCompatActivity(), LocationListener {
         hiddenDuplicates = exclusions
     }
 
+    private fun leaveDiscovery() {
+        val original=discoveryCamera ?: return
+        val latest=runCatching {
+            if(!locations.isProviderEnabled(LocationManager.GPS_PROVIDER)) return@runCatching null
+            val cached=runCatching { locations.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
+            listOfNotNull(discoveryGps,fix,cached).filter {
+                usableGps(it) && it.latitude in -90.0..90.0 && it.longitude in -180.0..180.0
+            }.maxByOrNull { it.elapsedRealtimeNanos }
+        }.getOrNull()
+        discoveryCamera=null
+        discoveryGps=null
+        recenterOnFix=false
+        startupUntil=0
+        clearSelection()
+        labels.selected=null
+        map?.style?.getSourceAs<GeoJsonSource>("destination")?.setGeoJson(EMPTY_SELECTION)
+        val target=if(latest==null) original else org.maplibre.android.camera.CameraPosition.Builder(original)
+            .target(LatLng(latest.latitude,latest.longitude)).build()
+        map?.moveCamera(CameraUpdateFactory.newCameraPosition(target))
+    }
+
     private fun clearSelection() {
         parcelGeneration++
-        selectionBack.isEnabled = false
+        selectionBack.isEnabled = discoveryCamera!=null
         if (propertySheet.isOpen) propertySheet.hide()
         mapSide.visibility=View.VISIBLE
         map?.style?.let { style ->
@@ -1147,6 +1174,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                             }
                             results.setOnItemClickListener { _,_,pos,_ ->
                                 val spot=hits[pos]
+                                discoveryCamera=null
+                                discoveryGps=null
                                 dialog.dismiss()
                                 clearSelection()
                                 val local=installed.contains(spot.y,spot.x)
@@ -1246,6 +1275,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
                     results.setOnItemClickListener { _,_,pos,_ ->
                         val entry=rows[pos]
                         val site=entry.site
+                        discoveryCamera=map?.cameraPosition
+                        discoveryGps=fix?.takeIf(::usableGps)?.let { Location(it) }
                         val p=site.point
                         dialog.dismiss()
                         clearSelection()
@@ -1373,6 +1404,10 @@ class MainActivity : AppCompatActivity(), LocationListener {
         if (destroyed || !rendererResumed || location.latitude !in -90.0..90.0 ||
             location.longitude !in -180.0..180.0) return
         if(ready && SystemClock.elapsedRealtime()<startupUntil && usableGps(location)) centerInitial(location)
+        if(discoveryCamera!=null && usableGps(location) &&
+            location.elapsedRealtimeNanos > (discoveryGps?.elapsedRealtimeNanos ?: -1L)) {
+            discoveryGps=Location(location)
+        }
         fix=location
         renderLocation(location)
         gpsFixCount++
