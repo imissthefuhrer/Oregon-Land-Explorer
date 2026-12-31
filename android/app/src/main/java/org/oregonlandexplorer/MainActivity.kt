@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private lateinit var status: TextView
     private lateinit var locationStatus: TextView
     private var parcelVisible = true
+    private var publicLandVisible = true
     private var aerialVisible = false
     private var importing = false
     private fun parcelWorker()=java.util.concurrent.ThreadPoolExecutor(1,1,0L,java.util.concurrent.TimeUnit.MILLISECONDS,
@@ -153,6 +154,8 @@ class MainActivity : AppCompatActivity(), LocationListener {
             style.addSource(GeoJsonSource("gps", FeatureCollection.fromFeatures(arrayOf<Feature>())))
             style.addLayer(CircleLayer("gps-dot", "gps").withProperties(circleColor("#298cff"),circleRadius(8f),circleStrokeColor("#ffffff"),circleStrokeWidth(3f)))
             for(name in installed.parcelLayerIds) style.getLayer(name)?.setProperties(visibility(if(parcelVisible) Property.VISIBLE else Property.NONE))
+            for(name in installed.publicLandLayerIds) style.getLayer(name)?.setProperties(
+                visibility(if(publicLandVisible) Property.VISIBLE else Property.NONE))
             fix?.let { onLocationChanged(it) }
             LocalTiles.retain(installed.localTileKeys)
             ready = true
@@ -163,12 +166,15 @@ class MainActivity : AppCompatActivity(), LocationListener {
 
     fun selectParcel(point: LatLng): Boolean {
         val installed = region ?: return false
-        if(!parcelVisible || !ready) return false
-        if(!installed.containsParcel(point.latitude,point.longitude)) {
+        if(!ready) return false
+        val inspectLand = publicLandVisible && installed.publicLandPackages.any { it.contains(point.latitude,point.longitude) }
+        if(!parcelVisible && !inspectLand) return false
+        if(!inspectLand && !installed.containsParcel(point.latitude,point.longitude)) {
             sheet("Property coverage unavailable","Property records are not downloaded here. This does not mean the land has no owner.")
             return true
         }
-        if((map?.cameraPosition?.zoom ?: 0.0)<14.0) {
+        val inspectParcels = parcelVisible && (map?.cameraPosition?.zoom ?: 0.0)>=14.0
+        if(!inspectParcels && !inspectLand) {
             sheet("Zoom in to inspect properties","Overview boundaries are simplified. Zoom closer to select an approximate assessor boundary; this map is not a survey.")
             return true
         }
@@ -176,15 +182,19 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val started=android.os.SystemClock.elapsedRealtime()
         parcelWork.execute {
             try {
-                val features=installed.select(point.latitude,point.longitude)
+                val features = if(inspectParcels) installed.select(point.latitude,point.longitude) else emptyList()
+                val land = if(inspectLand) installed.publicLandAt(point.latitude,point.longitude) else emptyList()
+                val landDetails = land.joinToString("\n\n")
                 runOnUiThread {
                     if(destroyed || generation!=parcelGeneration || region!==installed) return@runOnUiThread
                     lastSelectionMs=android.os.SystemClock.elapsedRealtime()-started
                     when {
+                        features.isEmpty() && land.isNotEmpty() -> sheet("Public-land records", "$landDetails\n\nLegal public access: Unknown")
+                        !inspectParcels -> sheet("Zoom in to inspect properties", "Zoom to level 14 for parcel selection. Legal public access: Unknown.")
                         features.isEmpty() -> sheet("Property coverage unavailable","No downloaded property record covers this point. Ownership and public access remain unknown.")
                         features.size>1 -> androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Overlapping parcels")
-                            .setItems(features.map { "Tax lot ${value(it,"TAXLOT")} · ${value(it,"source_package")}" }.toTypedArray()) { _, index -> showParcel(features[index]) }.show()
-                        else -> showParcel(features.first())
+                            .setItems(features.map { "Tax lot ${value(it,"TAXLOT")} · ${value(it,"source_package")}" }.toTypedArray()) { _, index -> showParcel(features[index],landDetails) }.show()
+                        else -> showParcel(features.first(),landDetails)
                     }
                 }
             } catch(error: Exception) {
@@ -230,13 +240,16 @@ class MainActivity : AppCompatActivity(), LocationListener {
     private fun value(feature: Feature, key: String): String =
         feature.getProperty(key)?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: "Not available"
 
-    private fun showParcel(feature: Feature) {
+    private fun showParcel(feature: Feature, landDetails: String) {
         map?.style?.getSourceAs<GeoJsonSource>("selection")?.setGeoJson(feature)
         val repair=feature.getProperty("geometry_repair_note")?.takeUnless { it.isJsonNull }?.asString?.let { "\n\n$it" } ?: ""
         val ownerNote=if(feature.hasProperty("owner_data_status")) "\n${value(feature,"owner_data_status")}" else ""
         val reported=if(feature.hasProperty("REPORTED_OWNERNAME")) "\nReported historical/unverified name: ${value(feature,"REPORTED_OWNERNAME")}" else ""
         val ownerSource=if(feature.hasProperty("owner_source")) "\nOwnership source: ${value(feature,"owner_source")}" else ""
-        sheet("Property details", "Owner: ${value(feature,"OWNERNAME")}$ownerNote$reported$ownerSource\n\nTax lot: ${value(feature,"TAXLOT")}\nAccount: ${value(feature,"TAXACCT")}\nAcres: ${value(feature,"ACRES")}\n\nOwnership classification: Unknown\nLegal public access: Unknown\n\nMarion County assessor-derived record. Boundaries are approximate, not a survey. Ownership does not establish permission to enter.\n\nSource extract: ${value(feature,"source_extracted_at")}\nRegion: ${value(feature,"source_package")}$repair")
+        val nearbyRecords = if(landDetails.isBlank()) "" else "\n\nPublic-land records at this point\n$landDetails"
+        val source = if(feature.hasProperty("parcel_source")) "\nParcel publisher: ${value(feature,"parcel_source")}" else ""
+        val parcelNumber = if(feature.hasProperty("parcel_number")) "\nParcel number: ${value(feature,"parcel_number")}" else ""
+        sheet("Property details", "Owner: ${value(feature,"OWNERNAME")}$ownerNote$reported$ownerSource\n\nTax lot: ${value(feature,"TAXLOT")}\nAccount: ${value(feature,"TAXACCT")}$parcelNumber\nAcres: ${value(feature,"ACRES")}\n\nOwnership classification: Unknown\nLegal public access: Unknown\n\nAssessor parcel boundaries are approximate. Owner and agency records do not establish legal public access.\n\nSource extract: ${value(feature,"source_extracted_at")}\nRegion: ${value(feature,"source_package")}$source$repair$nearbyRecords")
     }
     private fun sheet(title: String, body: String) {
         val dialog = BottomSheetDialog(this)
@@ -256,7 +269,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         sheet("Installed map data", "App v${packageManager.getPackageInfo(packageName,0).versionName}\n\n${countySummary(installed.packages)}\n\n$records\n\n${installed.manifest.getInt("parcel_count")} installed parcel records (overlap resolved on selection).\n\n© OpenStreetMap contributors. Open data under ODbL 1.0: https://www.openstreetmap.org/copyright · https://opendatacommons.org/licenses/odbl/1-0/\nOutdoor data: bulk OpenStreetMap, compiled with Tilemaker. The bulk provider is listed per package. Fonts: Noto Sans (SIL OFL 1.1). MapLibre Native (BSD-2-Clause).\n\nRoads are light; trails are rust dashes; forest tracks are brown dashes; mapped access=no/private is overprinted purple. These tags are not proof of access. Confirm restrictions and current closures locally.\n\nCounty public boundary source (owner names withheld): https://services1.arcgis.com/sYGZnQPdJ0azuLyn/arcgis/rest/services/Parcels_OpenDataView/FeatureServer/0\nOriginal owner-enabled regional source: https://services3.arcgis.com/SXXjryU22GsO8OEC/arcgis/rest/services/Parcels/FeatureServer/0\nApproximate assessor-derived boundaries, not surveys. Owner records are displayed from installed sources; download time does not establish ownership freshness. Legal public access remains unknown.\n\nAll map data, labels and fonts are local. No internet permission. Vector geometry is stored through zoom 15 and magnified above it; aerial through zoom 17. Home coverage must be checked privately using GPS.")
     }
     private fun showRegions() {
-        val items=arrayOf("Return to downloaded basemap", "Gervais countryside", "St. Louis Ponds", "Willamette Mission State Park", "Silver Falls State Park", "Import .olepack from Downloads", "Manage installed packages", if(aerialVisible) "Use outdoor basemap" else "Show installed optional aerial", "County coverage", "Salem", "Gates", "Detroit", "Import complete county ZIP", "Enable all county maps")
+        val items=arrayOf("Return to downloaded basemap", "Gervais countryside", "St. Louis Ponds", "Willamette Mission State Park", "Silver Falls State Park", "Import .olepack from Downloads", "Manage installed packages", if(aerialVisible) "Use outdoor basemap" else "Show installed optional aerial", "County coverage", "Salem", "Gates", "Detroit", "Import complete county ZIP", "Enable all county maps", if(publicLandVisible) "Hide public-land shading" else "Show public-land shading")
         androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Offline regions").setItems(items) { _, choice ->
             when(choice) {
                 0 -> home()
@@ -277,6 +290,12 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 11 -> go(44.735,-122.151,15.0)
                 12 -> if(!importing) importer.launch(arrayOf("*/*"))
                 13 -> reloadPackages { region?.store?.enableCountyMaps() }
+                14 -> {
+                    publicLandVisible = !publicLandVisible
+                    parcelGeneration++
+                    for(name in region?.publicLandLayerIds.orEmpty()) map?.style?.getLayer(name)?.setProperties(
+                        visibility(if(publicLandVisible) Property.VISIBLE else Property.NONE))
+                }
             }
         }.show()
     }
@@ -294,13 +313,29 @@ class MainActivity : AppCompatActivity(), LocationListener {
         val owners=installed.packages.filter { it.kind=="owners" }.joinToString("\n") { "${if(it.enabled) "Enabled" else "Disabled"}: ${it.manifest.getString("name")} · ${it.manifest.getInt("owner_count")} matched records · ${OwnerDatabase.dateDescription(it.manifest)}" }.ifEmpty { "Private county ownership dataset not installed" }
         sheet("County coverage","${countySummary(installed.packages)}\n\nCounty basemap: ${if(base==null) "Missing" else if(base.enabled) "Installed, enabled" else "Installed, disabled"}\n\nOwnership information:\n$owners\n\n${lines.joinToString("\n\n")}\n\nOwnership needs the county parcel regions as well as an owner file. Missing data does not mean land has no owner. Import the complete county ZIP to install all required maps at once. Existing regions and enable/disable settings are retained; Region > Enable all county maps activates the installed county coverage.\n\nOptional: original Gervais OSIP 2024 aerial. Individual .olepack downloads remain supported.")
     }
+    private fun additionalCountySummary(packs: List<MapPackage>): String =
+        packs.filter { it.kind=="parcels" && it.manifest.optString("county")!="41047" && it.manifest.has("county") }
+            .groupBy { it.manifest.getString("county") }.entries.sortedBy { it.key }.joinToString("\n\n") { (fips, regions) ->
+                val title = OregonCounty.name(fips) ?: fips
+                val details = regions.joinToString("\n") { pack ->
+                    val m = pack.manifest
+                    val total = m.getInt("parcel_count")
+                    val owners = m.optInt("owner_count")
+                    val status = if(pack.enabled) "Installed, enabled" else "Installed, disabled"
+                    "$status · $total parcels · $owners owner names · ${total-owners} unavailable\n" +
+                        "${m.getString("parcel_source")}\nRetrieved ${m.getString("extracted_at")}"
+                }
+                "$title County · $fips\n$details"
+            }
+
     private fun countySummary(packs: List<MapPackage>): String {
         val parcels=packs.filter { it.manifest.optString("source_namespace")=="marion-open" && it.kind=="parcels" }
         val owners=packs.filter { it.kind=="owners" && it.enabled }
         val base=packs.any { it.id=="marion-outdoors" && it.enabled }
         val count=owners.maxOfOrNull { it.manifest.getInt("owner_count") } ?: 0
-        return "County parcel regions: ${parcels.size}/16 installed · ${parcels.count { it.enabled }}/16 enabled\nCounty basemap: ${if(base) "ready" else "missing or disabled"}\nOwner records enabled: $count\n"+
+        val marion = "County parcel regions: ${parcels.size}/16 installed · ${parcels.count { it.enabled }}/16 enabled\nCounty basemap: ${if(base) "ready" else "missing or disabled"}\nOwner records enabled: $count\n"+
             if(parcels.count { it.enabled }==16 && base && count==115870) "County offline ownership coverage ready" else "County coverage incomplete. Owner names require the matching parcel regions; an owner file alone cannot supply their boundaries."
+        return listOf(marion,additionalCountySummary(packs)).filter { it.isNotBlank() }.joinToString("\n\n")
     }
     private fun go(lat: Double,lon: Double,zoom: Double) { map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat,lon),zoom)) }
     private fun managePackages() {

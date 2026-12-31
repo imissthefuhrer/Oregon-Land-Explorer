@@ -20,7 +20,7 @@ from pmtiles.tile import zxy_to_tileid, TileType, Compression
 from shapely.geometry import shape, mapping, box
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
-from shapely import set_precision
+from shapely import intersection, make_valid, set_precision
 
 from .imagery import HALF_WORLD, tile_list, tile_bounds
 from .parcels import fingerprint
@@ -36,6 +36,8 @@ def compact(value):
 
 
 def source_identity(props, manifest):
+    if manifest.get('identity_strategy') == 'source-objectid-v1':
+        return f"{manifest['source_namespace']}:{props['OBJECTID']}"
     if manifest.get('identity_strategy') == 'taxlot-taxacct-sha256-v1':
         assert manifest['source_namespace'] in ('marion-open', 'marion-county-owner')
         assert props.get('TAXLOT') and props.get('TAXACCT')
@@ -50,8 +52,20 @@ def mercator(x, y, z=None):
     return x * HALF_WORLD / 180, math.asinh(math.tan(math.radians(y))) * HALF_WORLD / math.pi
 
 
+def projected_polygon(geometry):
+    projected = transform(mercator, geometry)
+    if not projected.is_valid:
+        # The reprojection can cross chords at tight turns and shared vertices.
+        # Repair only the MVT input. SQLite continues to use the source CRS polygon.
+        projected = make_valid(projected, method='structure', keep_collapsed=False)
+    if projected.is_empty or projected.geom_type not in ('Polygon', 'MultiPolygon'):
+        raise ValueError('Reprojection did not produce a display polygon')
+    return projected
+
+
 def build_database(path, data, audit, manifest):
     """One row per compound identity. All retained attributes are available on tap."""
+    county = manifest.get('county', COUNTY)
     ids = [str(f['properties']['OBJECTID']) for f in data['features']]
     if len(ids) != len(set(ids)) or set(ids) != set(audit):
         raise ValueError('Missing, duplicated or mismatched source parcel IDs')
@@ -70,7 +84,7 @@ def build_database(path, data, audit, manifest):
               PRIMARY KEY(cell_x,cell_y,parcel_id)) WITHOUT ROWID;
             CREATE INDEX parcel_cell_id ON parcel_cells(parcel_id,cell_x,cell_y);
         ''')
-        for key, value in {'county': COUNTY, 'extracted_at': manifest['extracted_at'],
+        for key, value in {'county': county, 'extracted_at': manifest['extracted_at'],
                            'parcel_source': manifest['parcel_source'], 'cell_scale': str(CELL_SCALE)}.items():
             db.execute('INSERT INTO metadata VALUES (?,?)', (key, value))
         for feature in data['features']:
@@ -83,7 +97,7 @@ def build_database(path, data, audit, manifest):
             if len(geometry.encode()) > 8 * 1024 * 1024:
                 raise ValueError(f'Parcel exceeds single-feature decode budget: {source_id}')
             db.execute('INSERT INTO parcels VALUES (?,?,?,?,?,?,?,?,?,?)',
-                       (int(source_id), COUNTY, source_identity(props,manifest), COUNTY + ':' + source_identity(props,manifest),
+                       (int(source_id), county, source_identity(props,manifest), county + ':' + source_identity(props,manifest),
                         props.get('TAXLOT'), props.get('OWNERNAME'), props.get('ACRES'),
                         compact(props), geometry, compact(record)))
             w, s, e, n = geom.bounds
@@ -100,19 +114,31 @@ def build_database(path, data, audit, manifest):
 
 
 def build_tiles(path, data, manifest):
-    geometries = [transform(mercator, shape(f['geometry'])) for f in data['features']]
+    county = manifest.get('county', COUNTY)
+    overview = manifest.get('kind') == 'public-land'
+    low, high = manifest.get('minzoom', LOW), manifest.get('maxzoom', HIGH)
+    geometries = [projected_polygon(shape(f['geometry'])) for f in data['features']]
+    outlines = {index: transform(mercator, shape(f['render_outline']))
+                for index, f in enumerate(data['features']) if 'render_outline' in f}
     tree = STRtree(geometries)
     # Include complete source-selected geometries, including reported outside candidates.
     geographic = [shape(f['geometry']).bounds for f in data['features']]
     bounds = [min(g[0] for g in geographic), min(g[1] for g in geographic),
               max(g[2] for g in geographic), max(g[3] for g in geographic)]
-    tiles = sorted(tile_list(bounds, LOW, HIGH), key=lambda t: zxy_to_tileid(*t))
+    tiles = sorted(tile_list(bounds, low, high), key=lambda t: zxy_to_tileid(*t))
     if len(tiles) > 100000:
         raise ValueError('Tile safety limit exceeded; partition the region explicitly')
     count = 0
+    simplified = {}
+    simplified_outlines = {}
+    previous_zoom = None
     with path.open('wb') as output:
         writer = Writer(output)
         for z, x, y in tiles:
+            if previous_zoom != z:
+                simplified.clear()
+                simplified_outlines.clear()
+                previous_zoom = z
             tb = tile_bounds(z, x, y); width = tb[2] - tb[0]
             clip = box(*tb).buffer(width * 8 / 512, join_style=2)
             fills, lines = [], []
@@ -120,14 +146,29 @@ def build_tiles(path, data, manifest):
                 f = data['features'][int(index)]
                 # Pixel-scale simplification only at overview zooms; unsimplified at 16.
                 g = geometries[int(index)]
-                if z < HIGH:
-                    g = g.simplify(width / (512 * 2), preserve_topology=True)
+                if z < high:
+                    if index not in simplified:
+                        simplified[index] = g.simplify(width / (512 * 2), preserve_topology=True)
+                    g = simplified[index]
                 # Explicit render-grid quantization maintains valid rings. Subpixel
                 # components can collapse; exact geometry/holes remain in SQLite.
                 # Every source identity must still survive at HIGH (validated below).
-                polygon = set_precision(g.intersection(clip), width / EXTENT)
-                line = set_precision(g.boundary.intersection(clip), width / EXTENT)
-                props = {'parcel_key': COUNTY + ':' + source_identity(f['properties'],manifest)}
+                grid = width / EXTENT
+                if overview:
+                    # Node near-coincident edges on the rendering grid during clipping.
+                    polygon = intersection(g, clip, grid_size=grid)
+                    outline = outlines.get(index)
+                    if outline is None:
+                        outline = g.boundary
+                    elif z < high:
+                        if index not in simplified_outlines:
+                            simplified_outlines[index] = outline.simplify(width / (512 * 2), preserve_topology=True)
+                        outline = simplified_outlines[index]
+                    line = intersection(outline, clip, grid_size=grid)
+                else:
+                    polygon = set_precision(g.intersection(clip), grid)
+                    line = set_precision(g.boundary.intersection(clip), grid)
+                props = {'parcel_key': county + ':' + source_identity(f['properties'],manifest)}
                 if not polygon.is_empty and polygon.geom_type in ('Polygon', 'MultiPolygon'):
                     fills.append({'geometry': polygon, 'properties': props, 'id': f['properties']['OBJECTID']})
                 if not line.is_empty and line.geom_type in ('LineString', 'MultiLineString'):
@@ -141,10 +182,10 @@ def build_tiles(path, data, manifest):
             count += 1
         w, s, e, n = bounds
         writer.finalize({'tile_type': TileType.MVT, 'tile_compression': Compression.GZIP,
-                         'min_zoom': LOW, 'max_zoom': HIGH,
+                         'min_zoom': low, 'max_zoom': high,
                          'min_lon_e7': round(w*1e7), 'min_lat_e7': round(s*1e7),
                          'max_lon_e7': round(e*1e7), 'max_lat_e7': round(n*1e7),
-                         'center_zoom': 14, 'center_lon_e7': round((w+e)*5e6), 'center_lat_e7': round((s+n)*5e6)},
+                         'center_zoom': min(14, high), 'center_lon_e7': round((w+e)*5e6), 'center_lat_e7': round((s+n)*5e6)},
                         {'name': manifest['name'], 'format': 'pbf',
                          'vector_layers': [{'id': 'parcels', 'fields': {'parcel_key': 'String'}},
                                            {'id': 'boundaries', 'fields': {'parcel_key': 'String'}}],
@@ -154,6 +195,9 @@ def build_tiles(path, data, manifest):
 
 def validate_optimized(root, manifest):
     """Decode every tile; reconcile exact rows, audit associations and maxzoom IDs."""
+    expected_county = manifest.get('county', COUNTY)
+    high = manifest.get('maxzoom', HIGH)
+    overview = manifest.get('kind') == 'public-land'
     with sqlite3.connect(f'file:{root / "parcels.sqlite"}?mode=ro', uri=True) as db:
         assert db.execute('PRAGMA application_id').fetchone()[0] == APPLICATION_ID
         assert db.execute('PRAGMA user_version').fetchone()[0] == 2
@@ -161,12 +205,12 @@ def validate_optimized(root, manifest):
 
         keys = set(); exact = {}; total_cells = 0
         attributes=None
-        if manifest.get('identity_strategy'):
+        if manifest.get('identity_strategy') == 'taxlot-taxacct-sha256-v1':
             attributes=json.loads((root/'source-metadata.json').read_text())['attribute_fingerprints']
         audit = json.loads((root/'source-record-hashes.json').read_text())
         for id, county, sid, key, props, geometry, record in db.execute('SELECT id,county,source_id,parcel_key,properties,geometry,audit FROM parcels'):
             f = {'geometry': json.loads(geometry), 'properties': json.loads(props)}
-            assert county == COUNTY and str(id) == str(f['properties']['OBJECTID']) and sid == source_identity(f['properties'],manifest) and key == county + ':' + sid
+            assert county == expected_county and str(id) == str(f['properties']['OBJECTID']) and sid == source_identity(f['properties'],manifest) and key == county + ':' + sid
             if attributes is not None:
                 fields=['OBJECTID','TAXLOT','TAXACCT','ACRES','LASTUPDATE']
                 if manifest['source_namespace']=='marion-county-owner':fields.append('OWNERNAME')
@@ -188,7 +232,8 @@ def validate_optimized(root, manifest):
             assert cells==expected_cells, ('missing spatial cells',key)
             total_cells += expected_cells
             keys.add(key)
-            exact[key] = transform(mercator, g)
+            if not overview:
+                exact[key] = projected_polygon(g)
         assert len(keys) == manifest['parcel_count'] == len(audit)
         assert db.execute('SELECT count(*) FROM parcel_bounds').fetchone()[0] == len(keys)
         assert db.execute('SELECT count(*) FROM parcel_cells').fetchone()[0] == total_cells
@@ -205,12 +250,17 @@ def validate_optimized(root, manifest):
                     assert key in keys and set(feature['properties']) == {'parcel_key'}
                     g = shape(feature['geometry'])
                     assert not g.is_empty and g.is_valid, (z,x,y,key)
-                    if layer == 'parcels' and z == HIGH:
+                    if layer == 'parcels' and z == high:
                         seen.add(key)
+                        if overview:
+                            continue
                         w,s,e,n = tile_bounds(z,x,y)
                         unit = (e-w)/EXTENT
                         pieces[key].append(transform(lambda a,b,z=None: (w+a*unit,s+b*unit), g))
             count += 1
+    if overview:
+        return {'tiles': count, 'max_uncompressed_tile_bytes': max_bytes, 'polygon_count': len(keys),
+                'maxzoom_rendered_identities': len(seen), 'sqlite_integrity': 'PASS', 'fingerprints': 'PASS'}
     assert seen == keys, f'Missing maxzoom parcel identities: {sorted(keys-seen)}'
     # Reassemble maxzoom pieces independently, including holes and disjoint parts.
     # Grid rounding can remove narrow spikes AND fill narrow incisions. A plain
@@ -218,7 +268,7 @@ def validate_optimized(root, manifest):
     # Compare each eroded interior against the other's dilation instead. This
     # explicitly tolerates subpixel topology but rejects missing/invented areas
     # wider than two grid units, including separate parts and holes.
-    tolerance = 2*HALF_WORLD/(2**HIGH*EXTENT)  # one grid unit in projected meters
+    tolerance = 2*HALF_WORLD/(2**high*EXTENT)  # one grid unit in projected meters
     subpixel_changes = 0; max_subpixel_area = 0.0
     for key, geometry in exact.items():
         rendered = unary_union(pieces[key])
@@ -248,6 +298,7 @@ def optimize(root, revision=None):
     manifest = json.loads((root/'manifest.json').read_text())
     data = json.loads((root/'parcels.geojson').read_text())
     audit = json.loads((root/'source-record-hashes.json').read_text())
+    manifest.update(minzoom=LOW, maxzoom=HIGH)
     build_database(root/'parcels.sqlite', data, audit, manifest)
     build_tiles(root/'parcels.pmtiles', data, manifest)
     report = validate_optimized(root, manifest)

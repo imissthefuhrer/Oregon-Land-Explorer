@@ -1,5 +1,6 @@
 package org.oregonlandexplorer
 
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.util.JsonReader
 import android.util.JsonToken
@@ -16,7 +17,9 @@ object ParcelDatabase {
     const val CELL_SCALE=100
     private fun cell(value: Double)=kotlin.math.floor(value*CELL_SCALE).toInt()
     private const val MAX_GEOMETRY = 8 * 1024 * 1024
-    private const val COLUMNS = "p.parcel_key,p.properties,p.geometry"
+    private const val GEOMETRY_CHUNK = 512 * 1024
+    private const val WINDOW_GEOMETRY = "CASE WHEN length(p.geometry)<=$GEOMETRY_CHUNK THEN p.geometry END"
+    private const val COLUMNS = "p.parcel_key,p.properties,$WINDOW_GEOMETRY,p.id"
     private const val SPATIAL = " FROM parcel_cells c JOIN parcel_bounds b ON b.id=c.parcel_id JOIN parcels p ON p.id=b.id WHERE c.cell_x=? AND c.cell_y=? AND b.west<=? AND b.east>=? AND b.south<=? AND b.north>=?"
 
     fun open(file: File): SQLiteDatabase = SQLiteDatabase.openDatabase(file.path,null,SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS).apply {
@@ -25,9 +28,32 @@ object ParcelDatabase {
         rawQuery("PRAGMA query_only=ON",null).use { it.moveToFirst() }
     }
 
+    private fun readGeometry(db: SQLiteDatabase, row: Cursor, idColumn: Int = 3): String {
+        if (!row.isNull(2)) return row.getString(2)
+        // A supported polygon can exceed Android's CursorWindow capacity.
+        // Read rare large rows in chunks and keep ordinary geometry inline.
+        val id = row.getString(idColumn)
+        val geometry = StringBuilder()
+        do {
+            val chunk = db.rawQuery("SELECT substr(geometry,?,?) FROM parcels WHERE id=?",
+                arrayOf((geometry.length + 1).toString(), GEOMETRY_CHUNK.toString(), id)).use {
+                check(it.moveToFirst() && !it.isNull(0)) { "Parcel geometry is missing" }
+                it.getString(0)
+            }
+            require(geometry.length + chunk.length <= MAX_GEOMETRY) { "Parcel geometry exceeds the lookup budget" }
+            geometry.append(chunk)
+        } while (chunk.length == GEOMETRY_CHUNK)
+        return geometry.toString()
+    }
+
     fun validate(file: File, manifest: JSONObject, deep: Boolean) {
-        val stable=manifest.optString("identity_strategy")=="taxlot-taxacct-sha256-v1"
-        require(manifest.optString("identity_strategy").isEmpty() || stable) { "Unsupported parcel identity strategy" }
+        val strategy = manifest.optString("identity_strategy")
+        val county = manifest.getString("county")
+        val stable = strategy == "taxlot-taxacct-sha256-v1"
+        val sourceScoped = strategy == "source-objectid-v1"
+        require(OregonCounty.name(county) != null || (county == "41000" && manifest.getString("kind") == "public-land"))
+        if(sourceScoped) require(manifest.getString("source_namespace").matches(Regex("[a-z][a-z0-9-]{0,63}")))
+        require(strategy.isEmpty() || stable || sourceScoped) { "Unsupported parcel identity strategy" }
         if(stable) require(manifest.getString("source_namespace") in listOf("marion-open","marion-county-owner"))
         open(file).use { db ->
             fun scalar(sql: String)=db.rawQuery(sql,null).use { require(it.moveToFirst());it.getString(0) }
@@ -38,7 +64,7 @@ object ParcelDatabase {
             require(scalar("SELECT count(*) FROM parcel_bounds").toInt()==manifest.getInt("parcel_count")) { "Spatial count mismatch" }
             require(scalar("SELECT value FROM metadata WHERE key='extracted_at'")==manifest.getString("extracted_at")) { "Source date mismatch" }
             require(scalar("SELECT value FROM metadata WHERE key='county'")==manifest.getString("county")) { "County mismatch" }
-            val legacyIdentity=if(stable) "" else " OR CAST(p.id AS TEXT)!=p.source_id"
+            val legacyIdentity=if(stable || sourceScoped) "" else " OR CAST(p.id AS TEXT)!=p.source_id"
             require(scalar("SELECT count(*) FROM parcels p LEFT JOIN parcel_bounds b ON p.id=b.id WHERE b.id IS NULL OR p.parcel_key!=p.county||':'||p.source_id$legacyIdentity OR p.county!='${manifest.getString("county")}' OR length(p.geometry)>$MAX_GEOMETRY")=="0") { "Invalid parcel identities or bounds" }
             require(scalar("SELECT count(*) FROM (SELECT parcel_key FROM parcels GROUP BY parcel_key HAVING count(*)>1)")=="0")
             require(scalar("SELECT count(*) FROM pragma_index_list('parcels') WHERE \"unique\"=1").toInt()>=2) { "Missing identity indexes" }
@@ -47,10 +73,11 @@ object ParcelDatabase {
                 // Stock Android SQLite has no R-Tree module. Validate indexed grid
                 // coverage against every exact polygon, without loading the dataset.
                 var totalCells=0L
-                db.rawQuery("SELECT p.parcel_key,p.properties,p.geometry,b.west,b.south,b.east,b.north,p.id FROM parcels p JOIN parcel_bounds b ON p.id=b.id",null).use { c ->
+                db.rawQuery("SELECT p.parcel_key,p.properties,$WINDOW_GEOMETRY,b.west,b.south,b.east,b.north,p.id FROM parcels p JOIN parcel_bounds b ON p.id=b.id",null).use { c ->
                     while(c.moveToNext()) {
-                        val f=feature(c.getString(0),c.getString(1),c.getString(2))
-                        val b=bounds(JSONObject(c.getString(2)))
+                        val geometry=readGeometry(db,c,7)
+                        val f=feature(c.getString(0),c.getString(1),geometry)
+                        val b=bounds(JSONObject(geometry))
                         require(c.getDouble(3)<=b[0] && c.getDouble(4)<=b[1] && c.getDouble(5)>=b[2] && c.getDouble(6)>=b[3]) { "Spatial index does not cover exact geometry" }
                         val cells=(cell(b[2])-cell(b[0])+1L)*(cell(b[3])-cell(b[1])+1L)
                         require(cells in 1..50000)
@@ -66,8 +93,10 @@ object ParcelDatabase {
                             // Canonical compact JSON matches the ASCII tax identifiers in the hosted builder.
                             val pair=JSONArray().put(p.getString("TAXLOT")).put(p.getString("TAXACCT")).toString()
                             val digest=java.security.MessageDigest.getInstance("SHA-256").digest(pair.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-                            COUNTY+":"+manifest.getString("source_namespace")+":"+digest
-                        } else COUNTY+":"+c.getString(7)
+                            county+":"+manifest.getString("source_namespace")+":"+digest
+                        } else if(sourceScoped) {
+                            county+":"+manifest.getString("source_namespace")+":"+c.getString(7)
+                        } else county+":"+c.getString(7)
                         require(c.getString(0)==expected) { "Stable parcel identity does not match source attributes" }
                     }
                 }
@@ -88,11 +117,34 @@ object ParcelDatabase {
         }
     }
 
+    /** Return only indexed rows intersecting the tap bounding box. */
+    fun hits(pack: MapPackage, lat: Double, lon: Double): List<Feature> = open(pack.parcelFile).use { db ->
+        val args = arrayOf(cell(lon).toString(), cell(lat).toString(), lon.toString(),
+            lon.toString(), lat.toString(), lat.toString())
+        db.rawQuery("SELECT $COLUMNS" + SPATIAL + " LIMIT 257", args).use { rows ->
+            val features = mutableListOf<Feature>()
+            var candidates = 0
+            var bytes = 0
+            while(rows.moveToNext()) {
+                val geometry = readGeometry(db,rows)
+                bytes += geometry.length
+                require(++candidates <= 256 && bytes <= MAX_GEOMETRY) { "Public-land detail exceeds the lookup budget" }
+                if(containsGeometry(JSONObject(geometry),lat,lon)) {
+                    features.add(feature(rows.getString(0),rows.getString(1),geometry))
+                }
+            }
+            features
+        }
+    }
+
     fun lookup(pack: MapPackage, key: String): Feature? = open(pack.parcelFile).use { db ->
         db.rawQuery("SELECT $COLUMNS FROM parcels p WHERE p.parcel_key=?",arrayOf(key)).use { c ->
-            if(c.moveToFirst()) feature(c.getString(0),c.getString(1),c.getString(2)).also { f ->
-                val digest=java.security.MessageDigest.getInstance("SHA-256").digest(c.getString(2).toByteArray(Charsets.UTF_8))
-                f.addStringProperty("owner_geometry_binding",digest.joinToString("") { "%02x".format(it) })
+            if(c.moveToFirst()) {
+                val geometry=readGeometry(db,c)
+                feature(c.getString(0),c.getString(1),geometry).also { f ->
+                    val digest=java.security.MessageDigest.getInstance("SHA-256").digest(geometry.toByteArray(Charsets.UTF_8))
+                    f.addStringProperty("owner_geometry_binding",digest.joinToString("") { "%02x".format(it) })
+                }
             } else null
         }
     }
@@ -103,7 +155,7 @@ object ParcelDatabase {
             arrayOf(cell(b[0]).toString(),cell(b[2]).toString(),cell(b[1]).toString(),cell(b[3]).toString(),b[2].toString(),b[0].toString(),b[3].toString(),b[1].toString())).use { c ->
             var bytes=0;val rows=mutableListOf<Feature>()
             while(c.moveToNext()) {
-                val g=c.getString(2);bytes+=g.length
+                val g=readGeometry(db,c);bytes+=g.length
                 require(rows.size<1000 && bytes<=2*1024*1024) { "Parcel view is dense; zoom in or import the updated parcel package" }
                 rows.add(feature(c.getString(0),c.getString(1),g))
             };rows

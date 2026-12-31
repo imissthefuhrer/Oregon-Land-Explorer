@@ -13,6 +13,10 @@ class Region(private val context: Context) {
     val manifest: JSONObject
     val parcelPackages: List<MapPackage>
     val ownerPackages: List<MapPackage>
+    val publicLandPackages: List<MapPackage>
+    val publicLandLayerIds: List<String> get() = publicLandPackages.flatMap {
+        listOf("public-land-fill-${it.id}", "public-land-line-${it.id}")
+    }
     val previousPackageIds: Set<String>
     private val localSources=HashMap<Pair<String,String>,String>()
     val localTileKeys: Set<String> get()=localSources.values.toSet()
@@ -46,11 +50,12 @@ class Region(private val context: Context) {
         base=bases.firstOrNull() ?: error("Enable an installed vector basemap")
         parcelPackages=active.filter { it.kind in listOf("parcels","legacy") }
         ownerPackages=active.filter { it.kind=="owners" }
+        publicLandPackages=active.filter { it.kind=="public-land" }
         for(pack in active) {
             val names=when(pack.kind) {
                 "vector" -> listOf("basemap.pmtiles")
                 "aerial", "legacy" -> listOf("aerial.pmtiles")
-                "parcels" -> if(pack.tiled) listOf("parcels.pmtiles") else emptyList()
+                "parcels","public-land" -> if(pack.tiled) listOf("parcels.pmtiles") else emptyList()
                 else -> emptyList()
             }
             for(name in names) localSources[pack.id to name]=LocalTiles.register(java.io.File(pack.directory,name))
@@ -74,11 +79,34 @@ class Region(private val context: Context) {
                 require(selectedBytes<=8*1024*1024) { "Selected overlapping parcels exceed the detail budget; inspect source data" }
                 feature.addStringProperty("source_extracted_at",pack.manifest.getString("extracted_at"))
                 feature.addStringProperty("source_package",pack.manifest.getString("name"))
+                pack.manifest.optString("parcel_source").takeIf { it.isNotEmpty() }?.let {
+                    feature.addStringProperty("parcel_source",it)
+                }
                 OwnerDatabase.enrich(feature,ownerPackages)
                 feature
             }
         }
     }
+    fun publicLandAt(latitude: Double, longitude: Double): List<String> =
+        publicLandPackages.filter { it.contains(latitude,longitude) }.flatMap { pack ->
+            ParcelDatabase.hits(pack,latitude,longitude).map { feature ->
+                val role = when(pack.manifest.getString("land_relation")) {
+                    "surface-ownership" -> "Surface ownership"
+                    "management" -> "Land management"
+                    "owned-or-managed" -> "Owned or managed"
+                    else -> "Administrative boundary"
+                }
+                val details = listOf("agency", "site", "classification").mapNotNull { field ->
+                    feature.getProperty(field)?.takeUnless { it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+                }.distinct().joinToString(" · ").ifEmpty { "Agency unavailable" }
+                val holder = feature.getProperty("fee_title_holder")?.takeUnless { it.isJsonNull }?.asString
+                    ?.takeIf { it.isNotBlank() }?.let { "\nFee title holder reported by source: $it" } ?: ""
+                val date = pack.manifest.optString("source_updated_at").takeUnless { it.isBlank() || it=="null" }
+                    ?.let { "Published update: $it" } ?: "Retrieved: ${pack.manifest.getString("extracted_at")}"
+                "$role · $details$holder\n${pack.manifest.getString("name")} · $date\n${pack.manifest.getString("parcel_source")}"
+            }
+        }.distinct()
+
     fun legacyViewport(bounds: DoubleArray): FeatureCollection {
         val unique=LinkedHashMap<String,Feature>();var bytes=0
         for(pack in legacyPackages.sortedBy { java.time.Instant.parse(it.manifest.getString("extracted_at")) }) {
@@ -133,6 +161,23 @@ class Region(private val context: Context) {
                 style.getJSONObject("sources").put(source,tileSource(pack,"aerial.pmtiles","raster"))
                 layers.put(JSONObject().put("id",source).put("type","raster").put("source",source).put("paint",JSONObject().put("raster-fade-duration",0)))
             }
+        }
+        for(pack in publicLandPackages) {
+            val source = "public-land-${pack.id}"
+            style.getJSONObject("sources").put(source,tileSource(pack,"parcels.pmtiles","vector"))
+            val relation = pack.manifest.getString("land_relation")
+            val color = when(relation) {
+                "surface-ownership" -> "#28765e"
+                "management" -> "#b17c29"
+                "owned-or-managed" -> "#277b9a"
+                else -> "#8064a2"
+            }
+            style.getJSONArray("layers").put(JSONObject().put("id","public-land-fill-${pack.id}")
+                .put("type","fill").put("source",source).put("source-layer","parcels")
+                .put("paint",JSONObject().put("fill-color",color).put("fill-opacity",if(relation=="administrative") 0 else 0.20)))
+            style.getJSONArray("layers").put(JSONObject().put("id","public-land-line-${pack.id}")
+                .put("type","line").put("source",source).put("source-layer","boundaries")
+                .put("paint",JSONObject().put("line-color",color).put("line-width",1.2)))
         }
         for(pack in parcelPackages.filter { it.tiled }) {
             val source="parcels-${pack.id}"

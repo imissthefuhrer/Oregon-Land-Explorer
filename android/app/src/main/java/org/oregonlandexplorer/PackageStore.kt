@@ -38,23 +38,32 @@ class PackageStore(private val context: Context) {
         }
     }
     fun importPackage(input: InputStream, bundled: Boolean = false): MapPackage = synchronized(LOCK) { importVersion(input,bundled) }
-    private fun importVersion(input: InputStream,bundled: Boolean=false, working: JSONObject?=null): MapPackage {
+    private fun importVersion(
+        input: InputStream, bundled: Boolean = false, working: JSONObject? = null,
+        maximumBytes: Long = MAX_TOTAL
+    ): MapPackage {
         val stage=File(root,".staging-${UUID.randomUUID()}").apply { mkdir() }
         try {
             val seen=HashSet<String>(); var total=0L
             ZipInputStream(input).use { zip ->
+                val buffer = ByteArray(65536)
                 while(true) {
                     val entry=zip.nextEntry ?: break
                     val name=entry.name
                     require(seen.size<8 && name in ALLOWED && seen.add(name) && !entry.isDirectory) { "Unexpected or duplicate package entry: $name" }
                     var size=0L
                     File(stage,name).outputStream().use { out ->
-                        val bytes=ByteArray(65536)
+                        val memberLimit = limit(name)
                         while(true) {
-                            val n=zip.read(bytes); if(n<0) break
+                            val n=zip.read(buffer); if(n<0) break
                             size+=n;total+=n
-                            require(total<=MAX_TOTAL && size<=limit(name)) { "Package exceeds safe size limit" }
-                            out.write(bytes,0,n)
+                            require(size <= memberLimit) {
+                                "$name exceeds its allowed uncompressed size of $memberLimit bytes"
+                            }
+                            require(total <= maximumBytes && total <= MAX_TOTAL) {
+                                "Package exceeds its allowed uncompressed total while reading $name"
+                            }
+                            out.write(buffer,0,n)
                         }
                         out.fd.sync()
                     }
@@ -120,7 +129,7 @@ class PackageStore(private val context: Context) {
             } }
             java.util.zip.ZipFile(incoming).use { zip ->
                 if(zip.getEntry("bundle.json")==null) {
-                    require(zip.getEntry("manifest.json")!=null) { "This is a download ZIP, not a map package. Choose the complete Marion County ZIP supplied with v0.6, or extract the .olepack inside your download." }
+                    require(zip.getEntry("manifest.json")!=null) { "This is a download ZIP, not a map package. Choose a county installation ZIP or extract the .olepack inside your download." }
                     progress("Validating map package…")
                     incoming.inputStream().use { importPackage(it) };return 1
                 }
@@ -130,9 +139,15 @@ class PackageStore(private val context: Context) {
                     val working=JSONObject(registry().toString())
                     val before=root.listFiles()?.map { it.name }?.toSet() ?: emptySet()
                     try {
+                        val descriptions = bundle.manifest.getJSONArray("packages")
                         for((i,file) in bundle.packages.withIndex()) {
                             progress("Installing ${i+1}/${bundle.packages.size}: ${file.name.removeSuffix(".olepack")}")
-                            file.inputStream().use { importVersion(it,false,working) }
+                            try {
+                                val installedBytes = descriptions.getJSONObject(i).getLong("installed_bytes")
+                                file.inputStream().use { importVersion(it, false, working, installedBytes) }
+                            } catch (error: IllegalArgumentException) {
+                                throw IllegalArgumentException("${file.name}: ${error.message}", error)
+                            }
                         }
                         bundle.validateInstalled(working,root)
                         commit(working)
@@ -141,7 +156,7 @@ class PackageStore(private val context: Context) {
                         for(dir in root.listFiles() ?: emptyArray()) if(dir.isDirectory && dir.name !in before) dir.deleteRecursively()
                         throw e
                     }
-                    progress("18/18 county packages installed")
+                    progress("${bundle.packages.size}/${bundle.packages.size} county packages installed")
                     bundle.packages.size
                 }
             }
@@ -151,7 +166,7 @@ class PackageStore(private val context: Context) {
         val r=registry()
         for(id in r.keys().asSequence().toList()) {
             val record=r.getJSONObject(id);val pack=MapPackage(File(root,record.getString("current")),true)
-            if(pack.id=="marion-outdoors" || pack.manifest.optString("source_namespace") in listOf("marion-open","marion-owner-overlay")) record.put("enabled",true)
+            if((pack.kind=="parcels" && pack.manifest.optString("identity_strategy")=="source-objectid-v1") || pack.id=="marion-outdoors" || pack.manifest.optString("source_namespace") in listOf("marion-open","marion-owner-overlay")) record.put("enabled",true)
         }
         commit(r)
     }
@@ -200,8 +215,19 @@ class PackageStore(private val context: Context) {
         require(m.getString("attribution").length in 1..4000)
         java.time.Instant.parse(m.getString("extracted_at")) // Reject ambiguous freshness metadata.
         if(!m.isNull("source_updated_at")) java.time.Instant.parse(m.getString("source_updated_at"))
+        val kind=if(m.getInt("schema_version")==1) "legacy" else m.getString("kind")
         val b=m.getJSONArray("bbox")
-        require(b.length()==4 && (-125.0<=b.getDouble(0) && b.getDouble(0)<b.getDouble(2) && b.getDouble(2)<= -116.0) && (41.0<=b.getDouble(1) && b.getDouble(1)<b.getDouble(3) && b.getDouble(3)<=47.0)) { "Invalid Oregon coverage bounds" }
+        require(b.length() == 4) { "Invalid Oregon coverage bounds" }
+        val west = b.getDouble(0)
+        val south = b.getDouble(1)
+        val east = b.getDouble(2)
+        val north = b.getDouble(3)
+        // Whole agency source polygons can cross the state line. Keep their
+        // exact boundaries inside a bounded region that intersects Oregon.
+        val minimumLatitude = if (kind == "public-land") 40.0 else 41.0
+        val maximumLongitude = if (kind == "public-land") -115.0 else -116.0
+        require(west >= -125.0 && east <= maximumLongitude && south >= minimumLatitude && north <= 47.0 &&
+            west < east && south < north && west < -116.0 && north > 41.0) { "Invalid Oregon coverage bounds" }
         val hashes=m.getJSONObject("sha256")
         val files=hashes.keys().asSequence().toSet()
         require(files==seen-"manifest.json" && files.all { it in ALLOWED && it!="manifest.json" }) { "Unlisted or missing payload" }
@@ -209,18 +235,21 @@ class PackageStore(private val context: Context) {
             val expected=hashes.getString(name)
             require(expected.matches(Regex("[a-f0-9]{64}")) && sha(File(dir,name))==expected) { "Checksum mismatch: $name" }
         }
-        val kind=if(m.getInt("schema_version")==1) "legacy" else m.getString("kind")
-        require(m.getInt("schema_version")!=3 || kind=="parcels") { "Schema 3 is reserved for optimized parcels" }
-        require(kind in listOf("legacy","vector","parcels","aerial","owners")) { "Unsupported package kind" }
+        require(m.getInt("schema_version")!=3 || kind in listOf("parcels","public-land")) { "Schema 3 requires indexed polygons" }
+        require(kind in listOf("legacy","vector","parcels","aerial","owners","public-land")) { "Unsupported package kind" }
         if(kind=="owners") {
             require(m.getInt("schema_version")==2 && files==setOf("owners.sqlite","owner-validation.json","source-metadata.json")) { "Invalid ownership payload" }
             OwnerDatabase.validate(File(dir,"owners.sqlite"),m,deep)
         }
-        if(kind in listOf("legacy","parcels")) {
+        if(kind=="public-land") {
+            require(m.getInt("schema_version")==3 && m.getString("county")=="41000")
+            require(m.getString("land_relation") in listOf("surface-ownership","management","owned-or-managed","administrative"))
+        }
+        if(kind in listOf("legacy","parcels","public-land")) {
             require(files.containsAll(if(m.getInt("schema_version")==3) listOf("parcels.pmtiles","parcels.sqlite","source-record-hashes.json","source-metadata.json") else listOf("parcels.geojson","source-record-hashes.json","source-metadata.json")))
             if(m.getInt("schema_version")==3) {
                 require(files==setOf("parcels.pmtiles","parcels.sqlite","source-record-hashes.json","source-metadata.json","parcel-validation.json"))
-                require(m.getString("parcel_schema")=="oregon-parcels-v2" && m.getString("county").matches(Regex("[0-9]{5}")))
+                require(m.getString("parcel_schema")=="oregon-parcels-v2" && (kind=="public-land" || OregonCounty.name(m.getString("county"))!=null))
                 require(m.getInt("parcel_count") in 1..1000000)
                 ParcelDatabase.validate(File(dir,"parcels.sqlite"),m,deep)
             } else if(deep) {
@@ -228,16 +257,16 @@ class PackageStore(private val context: Context) {
             }
         }
         if(kind=="vector") require(m.getString("tile_schema")=="oregon-outdoor-v1") { "Unsupported outdoor tile schema" }
-        if(kind in listOf("legacy","vector","aerial") || (kind=="parcels" && m.getInt("schema_version")==3)) {
+        if(kind in listOf("legacy","vector","aerial") || (kind in listOf("parcels","public-land") && m.getInt("schema_version")==3)) {
             val low=m.getInt("minzoom");val high=m.getInt("maxzoom");require(low in 0..high && high<=18)
-            val name=when(kind) { "vector" -> "basemap.pmtiles"; "parcels" -> "parcels.pmtiles"; else -> "aerial.pmtiles" }
+            val name=when(kind) { "vector" -> "basemap.pmtiles"; "parcels","public-land" -> "parcels.pmtiles"; else -> "aerial.pmtiles" }
             require(name in files)
             RandomAccessFile(File(dir,name),"r").use { f ->
                 require(f.length()>=127);val header=ByteArray(127);f.readFully(header)
                 require(String(header.copyOfRange(0,7),Charsets.US_ASCII)=="PMTiles" && header[7].toInt()==3) { "Invalid PMTiles v3 header" }
                 val h=java.nio.ByteBuffer.wrap(header).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 for(offset in listOf(8,24,40,56)) { val start=h.getLong(offset);val length=h.getLong(offset+8);require(length>=0 && ((length==0L && start==0L) || (start>=127 && start<=f.length() && length<=f.length()-start))) { "Invalid PMTiles offsets" } }
-                require(header[99].toInt()==(if(kind in listOf("vector","parcels")) 1 else 3)) { "Wrong PMTiles tile type" }
+                require(header[99].toInt()==(if(kind in listOf("vector","parcels","public-land")) 1 else 3)) { "Wrong PMTiles tile type" }
                 require(header[100].toInt()==low && header[101].toInt()==high) { "PMTiles zooms disagree with manifest" }
             }
         }
@@ -246,7 +275,14 @@ class PackageStore(private val context: Context) {
         private val LOCK=Any()
         private const val MAX_TOTAL=512L*1024*1024
         private val ALLOWED=setOf("manifest.json","basemap.pmtiles","aerial.pmtiles","parcels.geojson","parcels.pmtiles","parcels.sqlite","parcel-validation.json","source-record-hashes.json","source-metadata.json","owners.sqlite","owner-validation.json")
-        private fun limit(name: String)=when(name) { "manifest.json","owner-validation.json" -> 128L*1024; "parcel-validation.json" -> 128L*1024; "parcels.geojson" -> 64L*1024*1024; "source-record-hashes.json","source-metadata.json" -> 16L*1024*1024; else -> 384L*1024*1024 }
+        private fun limit(name: String) = when(name) {
+            "manifest.json", "owner-validation.json", "parcel-validation.json" -> 128L * 1024
+            "parcels.geojson" -> 64L * 1024 * 1024
+            // ODF stores repaired source geometry in this audit. We only stream and hash it.
+            "source-record-hashes.json" -> 32L * 1024 * 1024
+            "source-metadata.json" -> 16L * 1024 * 1024
+            else -> 384L * 1024 * 1024
+        }
         fun sha(file: File): String {
             val digest=MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input -> val buffer=ByteArray(65536);while(true) { val n=input.read(buffer);if(n<0) break;digest.update(buffer,0,n) } }
@@ -263,6 +299,6 @@ class MapPackage(val directory: File,val enabled: Boolean) {
     fun contains(lat: Double,lon: Double): Boolean { val b=manifest.getJSONArray("bbox");return lon in b.getDouble(0)..b.getDouble(2) && lat in b.getDouble(1)..b.getDouble(3) }
     fun url(name: String)="pmtiles://file://${File(directory,name).absolutePath}"
     var legacyParcelFile: File? = null
-    val tiled: Boolean get()=kind=="parcels" && manifest.getInt("schema_version")==3
+    val tiled: Boolean get()=kind in listOf("parcels","public-land") && manifest.getInt("schema_version")==3
     val parcelFile: File get()=if(tiled) File(directory,"parcels.sqlite") else legacyParcelFile ?: error("Legacy parcel index is not ready")
 }
