@@ -1062,6 +1062,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         }
     }
 
+    private var onNearbyFix:(()->Unit)?=null
     private fun findPlace() {
         val installed=region ?: return
         startupUntil=0
@@ -1163,6 +1164,154 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 },180)
             }
         })
+        val modes=LinearLayout(this)
+        val places=control("Find Places") {}
+        val nearby=control("Nearby Discovery") {}
+        fun LinearLayout.even(v:View,weight:Float=1f) {
+            addView(v,LinearLayout.LayoutParams(0,-2,weight))
+        }
+        modes.even(places)
+        modes.even(nearby,1.45f)
+        body.addView(modes,1)
+        val filters=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; visibility=View.GONE }
+        body.addView(filters,2)
+        val locationRow=LinearLayout(this)
+        val origin=control("Map center ▾") {}
+        val range=control("10 mi ▾") {}
+        val options=control("Filters ▾") {}
+        locationRow.even(origin,1.4f)
+        locationRow.even(range)
+        locationRow.even(options)
+        filters.addView(locationRow)
+        val choices=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; visibility=View.GONE }
+        filters.addView(choices)
+        fun option(title:String,enabled:Boolean)=CheckBox(this).apply {
+            text=title; isChecked=enabled; minHeight=48.dp; setTextColor(pine)
+            choices.addView(this)
+        }
+        val mapped=option("Mapped destinations",true)
+        val inferred=option("Inferred exploration areas",true)
+        val documented=option("Documented access only",false)
+        val generation=java.util.concurrent.atomic.AtomicInteger()
+        var gps=false
+        var radius=10
+        var waiting=false
+        fun refresh() {
+            val ticket=generation.incrementAndGet()
+            results.adapter=null
+            results.isEnabled=false
+            val center=if(gps) fix?.takeIf(::usableGps)?.let { LatLng(it.latitude,it.longitude) }
+                else map?.cameraPosition?.target
+            waiting=gps && center==null
+            if(center==null) {
+                help.text=if(gps) "No recent precise GPS fix. Enable GPS or select Map center." else "Map center unavailable"
+                return
+            }
+            val m=mapped.isChecked
+            val i=inferred.isChecked
+            val d=documented.isChecked
+            if(!m && !i) { help.text="Choose at least one category in Filters."; return }
+            val miles=radius
+            help.text="Checking offline maps…"
+            searchWork.execute {
+                val hits=runCatching {
+                    Nearby.search(applicationContext,installed,center,miles,m,i,d) { ticket!=generation.get() }
+                }
+                runOnUiThread {
+                    if(ticket!=generation.get() || destroyed || !dialog.isShowing) return@runOnUiThread
+                    val rows=hits.getOrNull()
+                    help.text=when {
+                        rows==null -> "Offline lookup failed. Check installed map data."
+                        rows.isEmpty() -> "No matching sites. Try a wider radius or change Filters."
+                        else -> (if(d) "Documented only · " else "")+"Scores out of 100 · Verify access. Points aren’t entrances."
+                    }
+                    if(rows.isNullOrEmpty()) return@runOnUiThread
+                    results.isEnabled=true
+                    results.adapter=object:ArrayAdapter<String>(dialog.context,android.R.layout.simple_list_item_1,rows.map { it.label(center) }) {
+                        override fun getView(position:Int,convertView:View?,parent:android.view.ViewGroup):View {
+                            val row=super.getView(position,convertView,parent) as TextView
+                            row.layoutParams=AbsListView.LayoutParams(-1,-2)
+                            row.setSingleLine(false)
+                            row.setPadding(6.dp,12.dp,6.dp,12.dp)
+                            row.setTextColor(pine)
+                            row.textSize=14f
+                            row.text=android.text.SpannableString(row.text).apply {
+                                val end=indexOf('\n')
+                                setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,end,33)
+                                setSpan(android.text.style.RelativeSizeSpan(1.18f),0,end,33)
+                            }
+                            return row
+                        }
+                    }
+                    results.setOnItemClickListener { _,_,pos,_ ->
+                        val entry=rows[pos]
+                        val site=entry.site
+                        val p=site.point
+                        dialog.dismiss()
+                        clearSelection()
+                        val spot=Spot(site.name,if(site.mapped) "Trail" else "Forest","",p.longitude,p.latitude,8,"","")
+                        labels.selected=spot
+                        map?.style?.getSourceAs<GeoJsonSource>("destination")?.setGeoJson(spot.feature())
+                        go(p.latitude,p.longitude,if(installed.contains(p.latitude,p.longitude)) 14.0 else 12.0)
+                        Toast.makeText(this@MainActivity,entry.access+" · Representative point"+if(installed.contains(p.latitude,p.longitude)) "" else " · Overview only",Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        listOf(mapped,inferred,documented).forEach { it.setOnCheckedChangeListener { _,_->refresh() } }
+        options.setOnClickListener {
+            choices.visibility=if(choices.visibility==View.GONE) View.VISIBLE else View.GONE
+            options.text=if(choices.visibility==View.GONE) "Filters ▾" else "Filters ▴"
+        }
+        fun menu(button:View,labels:List<String>,select:(Int)->Unit) {
+            PopupMenu(this,button).apply {
+                labels.forEachIndexed { index,label -> menu.add(0,index,0,label) }
+                setOnMenuItemClickListener { select(it.itemId); true }
+                show()
+            }
+        }
+        range.setOnClickListener {
+            val radii=listOf(2,5,10,25,50)
+            menu(range,radii.map { "$it mi" }) { radius=radii[it];range.text="$radius mi ▾";refresh() }
+        }
+        origin.setOnClickListener {
+            menu(origin,listOf("Map center","GPS")) {
+                gps=it==1
+                origin.text=if(gps) "GPS ▾" else "Map center ▾"
+                refresh()
+                if(waiting) requestGps()
+            }
+        }
+        fun activate(useNearby:Boolean) {
+            for(button in listOf(places,nearby)) {
+                val active=(button===nearby)==useNearby
+                button.isSelected=active
+                button.gravity=Gravity.CENTER
+                button.setBackgroundColor(if(active) pine else Color.rgb(234,241,236))
+                button.setTextColor(if(active) Color.WHITE else pine)
+            }
+            query.visibility=if(useNearby) View.GONE else View.VISIBLE
+            filters.visibility=if(useNearby) View.VISIBLE else View.GONE
+        }
+        activate(false)
+        nearby.setOnClickListener {
+            revision++
+            activate(true)
+            androidx.core.view.WindowInsetsControllerCompat(dialog.window!!,body).hide(WindowInsetsCompat.Type.ime())
+            refresh()
+        }
+        places.setOnClickListener {
+            waiting=false
+            generation.incrementAndGet()
+            activate(false)
+            results.adapter=null
+            query.setText(searchTerm)
+            query.setSelection(query.length())
+            query.requestFocus()
+            androidx.core.view.WindowInsetsControllerCompat(dialog.window!!,query).show(WindowInsetsCompat.Type.ime())
+        }
+        onNearbyFix={ if(waiting && gps && nearby.isSelected) refresh() }
+        dialog.setOnDismissListener { generation.incrementAndGet();onNearbyFix=null }
         dialog.show()
         query.setText(searchTerm)
         query.setSelection(query.length())
@@ -1200,6 +1349,7 @@ class MainActivity : AppCompatActivity(), LocationListener {
         map?.style?.getSourceAs<GeoJsonSource>("gps")?.setGeoJson(Feature.fromGeometry(Point.fromLngLat(location.longitude,location.latitude)))
         labels.gps=LatLng(location.latitude,location.longitude)
         locationStatus.text="GPS ±${location.accuracy.toInt()} m" + if(region?.contains(location.latitude,location.longitude)==true) "" else " · location outside detailed map coverage"
+        if(usableGps(location)) onNearbyFix?.invoke()
         if(recenterOnFix) recenter(location)
     }
 
