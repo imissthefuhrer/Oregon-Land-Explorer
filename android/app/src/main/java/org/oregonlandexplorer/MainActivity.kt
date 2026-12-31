@@ -1287,8 +1287,13 @@ class MainActivity : AppCompatActivity(), LocationListener {
                 val active=(button===nearby)==useNearby
                 button.isSelected=active
                 button.gravity=Gravity.CENTER
-                button.setBackgroundColor(if(active) pine else Color.rgb(234,241,236))
-                button.setTextColor(if(active) Color.WHITE else pine)
+                button.backgroundTintList=null
+                button.background=GradientDrawable().apply {
+                    setColor(if(active) Color.rgb(220,239,228) else Color.WHITE)
+                    cornerRadius=8.dp.toFloat()
+                }
+                button.setTypeface(android.graphics.Typeface.DEFAULT,if(active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                button.setTextColor(pine)
             }
             query.visibility=if(useNearby) View.GONE else View.VISIBLE
             filters.visibility=if(useNearby) View.VISIBLE else View.GONE
@@ -1296,8 +1301,11 @@ class MainActivity : AppCompatActivity(), LocationListener {
         activate(false)
         nearby.setOnClickListener {
             revision++
+            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            androidx.core.view.WindowInsetsControllerCompat(dialog.window!!,query).hide(WindowInsetsCompat.Type.ime())
+            query.clearFocus()
             activate(true)
-            androidx.core.view.WindowInsetsControllerCompat(dialog.window!!,body).hide(WindowInsetsCompat.Type.ime())
+            body.post { dialog.window?.let { androidx.core.view.WindowInsetsControllerCompat(it,body).hide(WindowInsetsCompat.Type.ime()) } }
             refresh()
         }
         places.setOnClickListener {

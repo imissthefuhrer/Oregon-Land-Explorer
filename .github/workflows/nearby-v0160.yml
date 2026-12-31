@@ -62,7 +62,7 @@ jobs:
           done > output/delivery/signing-certificates.txt
           test "$(sort -u output/delivery/signing-certificates.txt | wc -l)" -eq 1
           grep -Fq ec846b5ee51ab8c5bc79f1b7f5c3b1ad19eefc39f7687db051899aa14881bb3e output/delivery/signing-certificates.txt
-          "$tools/aapt2" dump badging "$apk" | grep -F "name='org.oregonlandexplorer.expanded' versionCode='30' versionName='0.16.0'"
+          "$tools/aapt2" dump badging "$apk" | grep -F "name='org.oregonlandexplorer.expanded' versionCode='31' versionName='0.16.0'"
           python - "$baseline" "$apk" <<'PY'
           from sys import argv
           from zipfile import ZipFile
@@ -73,7 +73,7 @@ jobs:
               for name in assets(old):
                   assert old.read(name) == new.read(name), name
           PY
-          cp "$apk" output/delivery/Oregon-Land-Explorer-v0.16.0.apk
+          cp "$apk" output/delivery/Oregon-Land-Explorer-v0.16.0-build31.apk
       - uses: actions/upload-artifact@v4
         with:
           name: nearby-apk
@@ -96,27 +96,3 @@ jobs:
         with:
           name: map-checks
           path: output/screens/
-  publish:
-    needs: verify
-    if: github.ref == 'refs/heads/feat/nearby-v0160' && github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: nearby-apk
-      - name: Publish only the verified version and check the direct download
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          test "$(gh api "repos/$GH_REPO/git/ref/heads/feat/nearby-v0160" --jq .object.sha)" = "$GITHUB_SHA"
-          apk=Oregon-Land-Explorer-v0.16.0.apk
-          sha256sum "$apk" > SHA256SUMS.txt
-          gh release create v0.16.0 "$apk" SHA256SUMS.txt --target "$GITHUB_SHA" --title 'Oregon Land Explorer v0.16.0' --notes-file - <<'NOTES'
-          Install over v0.15.2 to retain existing maps and settings. Open Search → Nearby Discovery to find mapped trails and inferred natural areas offline. Seclusion is estimated. Points are not entrances and access evidence does not confirm current conditions or permission.
-          NOTES
-          curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/v0.16.0/$apk" -o published.apk
-          cmp "$apk" published.apk

@@ -46,6 +46,7 @@ class NearbyTest {
             tap("Search")
             tap("Nearby Discovery")
             val row=checkNotNull(device.wait(Until.findObject(By.textContains("Est. seclusion")),15000))
+            SystemClock.sleep(1300)
             device.waitForIdle()
             val bmp=inst.uiAutomation.takeScreenshot()!!
             File(context.filesDir,"nearby.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
