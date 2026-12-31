@@ -1302,15 +1302,23 @@ class MainActivity : AppCompatActivity(), LocationListener {
         nearby.setOnClickListener {
             revision++
             dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            androidx.core.view.WindowInsetsControllerCompat(dialog.window!!,query).hide(WindowInsetsCompat.Type.ime())
+            val keyboard=getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            keyboard.hideSoftInputFromWindow(query.windowToken,0)
             query.clearFocus()
+            nearby.isFocusableInTouchMode=true
+            nearby.requestFocus()
+            dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
             activate(true)
-            body.post { dialog.window?.let { androidx.core.view.WindowInsetsControllerCompat(it,body).hide(WindowInsetsCompat.Type.ime()) } }
+            body.postDelayed({
+                if(dialog.isShowing && nearby.isSelected) keyboard.hideSoftInputFromWindow(body.windowToken,0)
+            },250)
             refresh()
         }
         places.setOnClickListener {
             waiting=false
             generation.incrementAndGet()
+            dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             activate(false)
             results.adapter=null
             query.setText(searchTerm)
